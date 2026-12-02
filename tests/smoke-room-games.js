@@ -56,7 +56,7 @@ const get=async code=>(await callApi({action:'get',code})).j;
   const dom=new JSDOM(html,{runScripts:'outside-only',url:'https://clue-games.vercel.app/geo-clue.html'+qs});const w=dom.window;
   w.localStorage.setItem('gc:settings',JSON.stringify({key:'AIzaX',name:'Sam',timer:0}));
   w.fetch=async(u,o)=>{if(String(u).includes('api/usage'))return{ok:false,status:503,json:async()=>({error:'nodb'})};if(String(u).includes('api/config'))return{ok:true,status:200,json:async()=>({googleMapsKey:''})};const {status,j}=await callApi(JSON.parse(o.body));return{ok:status<300,status,json:async()=>j}};
-  w.eval(src+';window.__pc=()=>pendingChal;');
+  w.eval(fs.readFileSync(path.join(ROOT,'data/world.js'),'utf8')); w.eval(src+';window.__pc=()=>pendingChal;');
   return w;}
  async function openGeo(rc){
   const w=geoPage('?room='+rc);
