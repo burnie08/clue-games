@@ -46,7 +46,9 @@ function browser() {
   console.log('--- home card ---');
   const card = () => d.querySelector('#hRank').textContent.replace(/\s+/g, ' ').trim();
   check('#hRank sits above #hBoard', d.querySelector('#hRank').nextElementSibling === d.querySelector('#hBoard'));
-  check('default shows Tourist, no NaN/undefined', /Tourist/.test(card()) && !/NaN|undefined/.test(card()) && /3 pts to next step/.test(card()), card());
+  check('before Live loads: neutral "Your rank" card (loading/unavailable), not Tourist', /Your rank/.test(card()) && /loading|unavailable/.test(card()) && !/Tourist|NaN|undefined/.test(card()), card());
+  T.renderRankCard({ pts: 0, stars: 0, crown: false });
+  check('a real 0-point player sees Tourist, no NaN/undefined', /Tourist/.test(card()) && !/NaN|undefined/.test(card()) && /3 pts to next step/.test(card()), card());
   T.renderRankCard({ pts: 140, stars: 6, crown: true });
   check('final climb: "19 pts to Satellite", crown, stars', /Globetrotter/.test(card()) && /19 pts to Satellite/.test(card()) && /👑/.test(card()) && /🏆⭐/.test(card()), card());
   T.renderRankCard({ pts: 170, stars: 0, crown: false });
@@ -257,6 +259,13 @@ async function liveSection() {
   check('final row keeps stars: Ann shows ⭐⭐ (2 wins) in her tag', !!annRow && /⭐⭐/.test(annRow.querySelector('.rankTag').textContent), annRow && annRow.textContent);
   check('tie room: no page errors', tie.bs.every(b => b.errors.length === 0), tie.bs.map(b => b.errors));
 
+  console.log('--- live room: tied winners ---');
+  const tw = await playRoom([['Ann', PIDS.A, [1, 1, 1, 1, 1]], ['Bob&Co', PIDS.B, [1, 1, 1, 1, 1]], ['Cat', PIDS.C, [3, 3, 3, 3, 3]]]);
+  const h2 = tw.bs[0].d.querySelector('#resPanel h2');
+  check('tied winners: "🏆 Ann and Bob&Co win!" (escaped, Cat not named)', !!h2 && h2.textContent.trim() === '🏆 Ann and Bob&Co win!' && /Bob&amp;Co/.test(h2.innerHTML), h2 && h2.innerHTML);
+  const h2s = A.d.querySelector('#resPanel h2');
+  check('single winner keeps "X wins!"', !!h2s && /^🏆 Ann wins!$/.test(h2s.textContent.trim()), h2s && h2s.textContent);
+
   console.log('--- live room: 3 players ---');
   db.set('gc:rk:crown', JSON.stringify({ pids: [PIDS.E], names: ['Eve'], at: 1 }));   // the host holds the crown
   const r3 = await playRoom([['Eve', PIDS.E, [1, 1, 1, 1, 1]], ['Fay', PIDS.F, [2, 2, 2, 2, 2]], ['<i>Gus</i>', PIDS.G, [3, 3, 3, 3, 3]]]);
@@ -321,5 +330,5 @@ async function boardSection() {
   check('empty Live list says "No live games yet."', /No live games yet\./.test(b.txt()) && /Tourist/.test(b.d.querySelector('#hRank').textContent) && !/NaN|undefined/.test(b.txt() + b.d.querySelector('#hRank').textContent), b.txt());
 
   b = boardBrowser({ kind: 'live', liveFail: true }); await sleep(150);
-  check('Live GET failing: "Leaderboard unavailable", card keeps Tourist default', /Leaderboard unavailable/.test(b.txt()) && /Tourist/.test(b.d.querySelector('#hRank').textContent), b.txt());
+  check('Live GET failing: "Leaderboard unavailable", card says unavailable, not Tourist', /Leaderboard unavailable/.test(b.txt()) && /Your rank/.test(b.d.querySelector('#hRank').textContent) && /unavailable/.test(b.d.querySelector('#hRank').textContent) && !/Tourist/.test(b.d.querySelector('#hRank').textContent), b.txt());
 }

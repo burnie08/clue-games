@@ -379,6 +379,19 @@ const starsOf = pid => { const h = db.get('gc:rk:stars') || {}; return pid in h 
     await callApi({ action: 'get', code: hc, id: 'sessD' });
     check('D (guessed round-1) takes host', roomOf(hc).hostId === 'sessD', roomOf(hc).hostId);
 
+    console.log('  ntt room: no host hand-off');
+    db.clear();
+    {
+      const rr = await callApi({ action: 'create', id: 'sessA', name: 'A', pid: P('a'), settings: { game: 'ntt' }, rounds: ROUNDS });
+      const nc = rr.j.code;
+      for (const p of four().slice(1)) await callApi({ action: 'join', code: nc, id: p.sid, name: p.name, pid: p.pid, game: 'ntt' });
+      T += 31000;
+      await callApi({ action: 'get', code: nc, id: 'sessB' });
+      check('ntt: silent host stays host', roomOf(nc).hostId === 'sessA', roomOf(nc).hostId);
+      r = await callApi({ action: 'start', code: nc, id: 'sessA' });
+      check('ntt: host start still works', r.status === 200 && roomOf(nc).state === 'play', [r.status, roomOf(nc).state]);
+    }
+
     console.log('  final room: no takeover');
     db.clear();
     hc = await playGame(four());

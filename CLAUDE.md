@@ -51,8 +51,8 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 - Google Street View: 5,000 free loads/month. Each Geo Clue round = 1 load per player. Every load bumps a shared counter (`/api/usage`), shown as a meter on the Geo Clue home screen and in ⚙. The game stops when the shared count reaches the ⚙ limit (default 4,000); if the counter is unreachable it falls back to this browser's own count. Finding locations uses Street View *metadata* (free).
 - Google Maps is only loaded when a Geo Clue game starts (not on its home screen).
 - Geo Clue skips short isolated roads: `notIsolated()` looks for coverage 5 km away in 12 directions (metadata, free) and needs 2+ hits. If every try fails, it keeps the first spot found.
-- Upstash free plan: 500K commands/month. The usage counter adds ~1 command per Street View load and per home/settings view. Live rooms poll every 2s; a 4-player game uses roughly 2,500 commands.
-- Leaderboard: one board GET (~13 Redis commands) per home visit, at most once a minute (the page reuses the last load; a successful post forces a fresh one); each finished daily = 1 POST (~10 commands, once per device per day).
+- Upstash free plan: 500K commands/month. The usage counter adds ~1 command per Street View load and per home/settings view. Live rooms poll every 2s, and every room `get` costs ~8 commands (5 to load the room + 3 for rank badges on geo rooms with device ids; Name That Team / Hometown Heroes skip the 3). A 4-player, 5-minute Geo Clue game is ~5K commands; if all four keep the tab open for the 15-minute post-game chat polling (every 5s) that adds ~6K more, so ~6–12K per game.
+- Leaderboard: one home visit = a daily board GET (~16 commands) + a Live board GET (~13), each reused for up to a minute (a successful post forces a fresh daily one); each finished daily = 1 POST (~10 commands, once per device per day).
 
 ## Geo Clue leaderboard
 - Daily game only (Unlimited, challenges and live rooms never count). Home screen panel with Week / Month / All-time tabs; top 10 plus your own row if lower.
@@ -90,7 +90,7 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 - **Host hand-off**: host's polls stamp `gc:room:CODE:h` at most every 10 s. If another player's `get` finds the host silent for 30 s, the next active player (lobby: anyone joined; in play: guessed this or last round) becomes host. Players store `pid` on join.
 - **Redis keys** `gc:rk:*`: `pts` zset pid→points, `stars` hash pid→wins, `names` hash pid→name, `crown` string JSON `{pids,names,at}`, `w:MONDAY` / `m:YYYY-MM` zsets pid→wins×10000 + period points (expire 70 / 400 days like the daily board).
 - **Live board**: `/api/board?live=1` lists week / month / all-time (Daily | Live switch; choice in `gc:lbkind`). Week/month: most wins, then period points. All-time: rank points.
-- **Cost**: `get` on a geo room with pids adds ~3 commands per poll; host check-in is 1 write per 10 s; Live board GET ~13 commands, cached 60 s on the page.
+- **Cost**: every room `get` is ~8 commands (load 5 + rank badges 3 on geo rooms with pids, a second request); host check-in (Geo Clue rooms only) adds 1 write per 10 s; the 15-minute post-game polling costs the same per poll; awarding a finished game is ~12 commands once; home visit = daily GET ~16 + Live GET ~13, each cached 60 s on the page.
 
 ## Name That Team / Hometown Heroes multiplayer
 - Same live-room API as Geo Clue. New room fields: `settings.game` (`'geo'|'ntt'|'hh'`), `settings.hard`, `rounds[i].ans` (the right answer), and guess `pick` (the chosen team). A page redirects a room or challenge that belongs to another game.

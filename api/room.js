@@ -153,7 +153,8 @@ module.exports = async (req, res) => {
     if (action === 'get') {
       // host check-in / hand-off: the host's polls stamp hostSeen (at most every 10 s); if the host goes quiet for 30 s,
       // a joined player who is still active (lobby: any; play: guessed this or last round) becomes the host
-      if (id && (room.state === 'lobby' || room.state === 'play')) {
+      // Geo Clue only: the Name That Team / Hometown Heroes pages can't redraw after a host change
+      if (id && (room.settings.game || 'geo') === 'geo' && (room.state === 'lobby' || room.state === 'play')) {
         // hostSeen lives in its own key (gc:room:CODE:h) so a check-in never rewrites the room JSON over a host action
         const now = Date.now(), seen = data.hostSeen || room.createdAt || 0, HK = K + ':h';
         if (id === room.hostId) {

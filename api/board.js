@@ -122,7 +122,7 @@ async function read(pid, d) {
 
 // Live-room lists: week/month (wins then points) and all-time rank points, with badge data. Names from gc:rk:names.
 async function readLive(pid, d) {
-  const today = boardDay(d);
+  const today = todayUTC();   // api/room.js files live games by the server's UTC date
   const wKey = weekKey(today), mKey = today.slice(0, 7);
   const zs = [RK + 'w:' + wKey, RK + 'm:' + mKey, RK + 'pts'];
   const cmds = zs.map(k => ['ZREVRANGE', k, 0, 9, 'WITHSCORES']);

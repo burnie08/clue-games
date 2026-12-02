@@ -182,6 +182,9 @@ async function serverTests() {
   check('mine = A has crown', r.j.mine.pts === 34 && r.j.mine.stars === 3 && r.j.mine.crown === true, r.j.mine);
   r = await live('rknobodyx1', today);
   check('unknown pid: me null, mine zeros', r.j.week.me === null && r.j.all.me === null && r.j.mine.pts === 0 && r.j.mine.crown === false, r.j.mine);
+  { const other = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const r2 = await live(RC, other);
+    check('live week/month keys use the server UTC date, not the page date', r2.j.week.key === board.weekKey(today) && r2.j.month.key === today.slice(0, 7) && r2.j.week.top.length === 3, [r2.j.week.key, r2.j.month.key]); }
   { const b4 = cmds; await live(RC, today); const u = cmds - b4; check('live GET uses <= 13 Redis commands', u <= 13, u); }
   db.set('gc:rk:pts', { ...db.get('gc:rk:pts'), playeraaa1: 6 }); db.get('gc:rk:stars').playeraaa1 = '1';
   r = await get('playeraaa1', today);
