@@ -30,7 +30,7 @@ function browser(name,url){
  w.__LL=LL;
  w.google={maps:{importLibrary:async k=>({core:{LatLngBounds:class{extend(){}},SymbolPath:{CIRCLE:0}},maps:{Map,Polyline:O},streetView:{StreetViewPanorama:Pano,StreetViewService:SVS,StreetViewSource:{GOOGLE:'g',OUTDOOR:'o'}},marker:{Marker}})[k]}};
  w.fetch=async(u,o)=>{if(String(u).includes('api/usage'))return{ok:false,status:503,json:async()=>({error:'nodb'})};if(String(u).includes('api/config'))return{ok:true,status:200,json:async()=>({googleMapsKey:''})};const {status,j}=await callApi(JSON.parse(o.body));return{ok:status<300,status,json:async()=>j}};
- w.eval(src+';window.__t={g:()=>game,map:()=>map,poll:pollRoom,live:()=>live};');
+  w.eval(fs.readFileSync(path.join(ROOT,'data/world.js'),'utf8')); w.eval(src+';window.__t={g:()=>game,map:()=>map,poll:pollRoom,live:()=>live};');
  const d=w.document;
  const api={w,d,
   async ready(){await sleep(20);if(w.__gcReady)await w.__gcReady();await sleep(80);},
@@ -52,13 +52,13 @@ global.__panoLocs={};
  console.log('      started: host phase',A.w.__t.g().phase,'guest phase',B.w.__t.g().phase,'| same pano:',A.w.__t.g().rounds[0].pano===B.w.__t.g().rounds[0].pano,'| HUD:',B.d.querySelector('#hMode').textContent);
  for(let r=0;r<5;r++){
    A.guess(0.5);await sleep(30);
-   console.log(`      R${r+1} host after guessing: ${A.panel().slice(0,60)}`);
+   console.log(`      R${r+1} host after guessing: ${A.panel().slice(0,60)} | top score while waiting: ${A.d.querySelector('#hScore').textContent} (round pts ${A.w.__t.g().rounds[r].pts})`);
    if(r===3){ // Sam AFK this round -> host ends round
      A.d.querySelector('#endRoundBtn').click();await sleep(40);await B.poll();
      console.log(`      R${r+1} host forced end; guest sees: ${B.panel().slice(0,90)}`);
    } else { B.guess(r%2?3:1);await sleep(40);await A.poll(); }
    await B.poll();
-   console.log(`      R${r+1} result host: ${A.panel().slice(0,120)}…`);
+   console.log(`      R${r+1} result host: ${A.panel().slice(0,120)}… | top score after reveal: ${A.d.querySelector('#hScore').textContent}`);
    console.log(`      R${r+1} guest sees host-only button? ${!!B.d.querySelector('#liveNext')} | waiting text: ${B.panel().includes('Waiting for the host')}`);
    A.d.querySelector('#liveNext').click();await sleep(40);await B.poll();await A.poll();
  }

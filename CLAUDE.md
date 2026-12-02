@@ -18,12 +18,14 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 | `world-clue.html` | **World Clue**: geography puzzles. Puzzles picked with tabs on its home (`P` = `flag` or `country`, settings in `PUZ`). **Flag**: hidden flag under 6 tiles, 6 guesses, distance + arrow + closeness %. **Country**: 8 guesses, 6 clue tiles (region, people, size, languages, coast, distance). **Shape**: country outline, 6 guesses, distance rows like Flag, continent hint after 3 and first letter after 5; answers skip countries under 1,000 km². **Border Hop**: start + end country with 3–5 countries between them over land; name the ones in between in any order; guess limit = fewest + 4; each guess green (on a shortest route), orange (one step off) or red; win when guesses link start to end. Stats store 1 = perfect, 2 = +1… **Map views** (`hopView` in `wc:hop:view`: `classic` = no map, `blank` = map without country borders (harder), `map` = with borders (easy); old `wc:hop:map` true → `map`): picked on home or above the map in game; draws start/end/guesses on a world map (`data/world.js`), zoomed to start, end and helpful guesses. No-borders adds class `nob`, which paints unlit land one colour; borders come back when the game ends. `game.usedMap` keeps the easiest view used (`map` beats `blank`) and adds "🗺️ map" or "🌍 map, no borders" to the share text. Each has daily + unlimited. Land borders in `BORDERS` (from mledoze/countries; Sri Lanka–India removed). Data: built-in `COUNTRIES` (code, name, rough center) + `FACTS` (population from World Bank 2023, area/region/languages/capital/landlocked from mledoze/countries), baked in so nothing to fetch; flag images from flagcdn.com, no key |
 | `data/shapes.js` | Country outlines for World Clue Shape (`window.SHAPES`, SVG paths in a 1000×1000 box), built from Natural Earth 1:50m, far-off islands dropped. Loaded only when a Shape game starts |
 | `data/lofi.js` | Geo Clue music: 25 real instrument notes (electric piano, double bass, nylon guitar) as base64 MP3s in `window.LOFI`, from the FluidR3 GM SoundFont (MIT) via gleitz/midi-js-soundfonts. Loaded only when a game starts with music on |
-| `data/world.js` | World map for Border Hop map mode (`window.WORLD`: per country `b` = box around main land, `d` = SVG path; `_bg` = territories not in the list). x = (lng+180)×20, y = (90−lat)×20. Natural Earth 1:50m. Loaded only when the map is on |
+| `data/world.js` | World map for Border Hop map mode (`window.WORLD`: per country `b` = box around main land, `d` = SVG path; `_bg` = territories not in the list). x = (lng+180)×20, y = (90−lat)×20. Natural Earth 1:50m. Loaded only when the map is on. Geo Clue also loads it when picking locations, to check each spot's real country |
 | `name-that-team.html` | **Name That Team**: Street View in an NHL city, pick which of the 32 teams plays there. Look around but no walking in every game. Easy (normal): right outside the rink, facing away, zoom locked, turns clamped so you never face it. Hard: up to 3 miles from the rink, free look, fixed 25 s. Daily: hard-mode spots, no timer. Daily / Unlimited / Challenge / Live. Same Google key + cap as Geo Clue |
 | `hometown-heroes.html` | **Hometown Heroes**: pin where an NHL player grew up (Kraken players badged). Same modes. Player list for review: `docs/hometown-heroes-players.md` |
 | `api/config.js` | Vercel function: returns `GOOGLE_MAPS_KEY` so all three Street View games (Geo Clue, Name That Team, Hometown Heroes) work on every device |
 | `api/room.js` | Vercel function: live rooms for all three Street View games (`settings.game` = `geo` / `ntt` / `hh` says which page a room belongs to), stored in Upstash Redis |
+| `api/tmdb.js` | Vercel function: passes Reel Clue's TMDB lookups through using `TMDB_KEY`, so players need no key and the key stays hidden. Only allows configuration, discover/search movie and movie/ID |
 | `api/usage.js` | Vercel function: shared monthly Street View counter for all players (Redis key `gc:usage:YYYY-MM`, UTC month) |
+| `api/board.js` | Vercel function: Geo Clue daily leaderboard (week / month / all-time average), stored in Upstash Redis |
 | `tests/` | Smoke tests that run the games in a fake browser with fake APIs (see Testing) |
 
 ## How it's built
@@ -39,7 +41,7 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 |---|---|---|
 | `GOOGLE_MAPS_KEY` | Geo Clue via `/api/config` | Browser key, restricted in Google Cloud to the site's address + Maps JavaScript API only |
 | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | `/api/room` | Free Upstash database (created on upstash.com). `KV_REST_API_URL` / `KV_REST_API_TOKEN` also work |
-| (none) | Reel Clue | Each browser pastes its own TMDB key in ⚙ Settings |
+| `TMDB_KEY` | Reel Clue via `/api/tmdb` | Same TMDB key as Cinemania. A key pasted in ⚙ Settings is used first; if TMDB rejects it the game falls back to this one. From a local file there is no site key, so a pasted key is needed |
 | (none) | Tune Clue | iTunes needs no key; called with JSONP so it also works from a local file |
 
 **Never commit API keys.** The repo is public.
@@ -47,7 +49,22 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 ## Cost guardrails (keep these)
 - Google Street View: 5,000 free loads/month. Each Geo Clue round = 1 load per player. Every load bumps a shared counter (`/api/usage`), shown as a meter on the Geo Clue home screen and in ⚙. The game stops when the shared count reaches the ⚙ limit (default 4,000); if the counter is unreachable it falls back to this browser's own count. Finding locations uses Street View *metadata* (free).
 - Google Maps is only loaded when a Geo Clue game starts (not on its home screen).
+- Geo Clue skips short isolated roads: `notIsolated()` looks for coverage 5 km away in 12 directions (metadata, free) and needs 2+ hits. If every try fails, it keeps the first spot found.
 - Upstash free plan: 500K commands/month. The usage counter adds ~1 command per Street View load and per home/settings view. Live rooms poll every 2s; a 4-player game uses roughly 2,500 commands.
+- Leaderboard: one board GET (~13 Redis commands) per home visit, at most once a minute (the page reuses the last load; a successful post forces a fresh one); each finished daily = 1 POST (~10 commands, once per device per day).
+
+## Geo Clue leaderboard
+- Daily game only (Unlimited, challenges and live rooms never count). Home screen panel with Week / Month / All-time tabs; top 10 plus your own row if lower.
+- Week = Monday start, ranked by total points; month = same by total; all-time = average per daily, only with 10+ dailies.
+- Redis keys `gc:lb:*`: `day:DATE` (one score per device per day), `w:MONDAY`, `m:YYYY-MM`, `tot`, `cnt`, `avg`, `names`.
+- Device id in `localStorage` `gc:pid`; `gc:lbsent` = last daily date already posted. Name comes from ⚙ Settings, or is asked for on the final daily screen (and in the home board if today's daily was never posted).
+- Casual anti-cheat only: date within a day of server UTC date, points whole number 0 to 25,000, one score per device per date. Week/month follow the player's local date (page sends `d`; server accepts it within a day of UTC, else uses UTC).
+- Scores are not cheat-proof: anyone can post up to 25,000 under new ids. To clean bad entries, ZREM/HDEL that pid from the `gc:lb:*` keys in the Upstash console; add a per-IP rate limit if abuse happens.
+
+## Geo Clue spotting clues + big panels
+- After each round (solo and live), a "💡 Spotting clue" card pops up at the top: a tip for the round's region from `CLUES` (keyed by region name, every region in every pack must have one). Picked by pano ID so a live room sees the same tip. Hidden on next round, final and home.
+- Region boxes spill into neighbours, so `findLocation` checks the spot's real country: `REGION_ISO` maps region → country code, `data/world.js` is loaded once when locations are picked, and a spot inside a different country is skipped (spots on no country, e.g. coast roads, are kept). Puerto Rico and Hong Kong aren't on that map, so aren't checked. If the map fails to load (8s), games play without the check. Tests preload `data/world.js` into the fake page.
+- `#resPanel.big` = larger panel, used for live round standings and every final screen.
 
 ## Geo Clue sound
 - `Snd` in `geo-clue.html`: a lo-fi loop (real notes from `data/lofi.js`, drums made in code) plays during a game and stops at home. Six effects made in code: pin drop, guess locked in, answer reveal, great guess (4,000+ pts), way off (under 1,000 or no guess), ticks in the last 5 seconds of a timer.
@@ -57,8 +74,9 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 
 ## Geo Clue multiplayer
 - **Challenge links**: `geo-clue.html?c=<base64url JSON>`. Format v1: `{v:1, p:pack, m:move, t:timer, r:[[panoId, heading, region]×5], s:[[name, [pts×5]], …]}`. Locations are re-read from Street View metadata by pano ID.
-- **Live rooms**: `geo-clue.html?room=CODE`. `/api/room` actions: `create`, `join`, `get`, `start`, `guess`, `next`, `endround`, `settings`. Host-only: start/next/endround/settings. `join` takes the page's `game`; if the room is for another game it answers `{ok:false, game}` without adding the player, and the page redirects there (no ghost players). Rooms expire after 6h, max 10 players. Each browser *tab* is one player (`sessionStorage` id).
-- Redis keys: `gc:room:CODE` (room JSON), `gc:room:CODE:p` (players hash), `gc:room:CODE:g` (guesses hash, field `round:playerId`).
+- **Live rooms**: `geo-clue.html?room=CODE`. `/api/room` actions: `create`, `join`, `get`, `start`, `guess`, `next`, `endround`, `settings`, `chat`. Host-only: start/next/endround/settings. `join` takes the page's `game`; if the room is for another game it answers `{ok:false, game}` without adding the player, and the page redirects there (no ghost players). Rooms expire after 6h, max 10 players. Each browser *tab* is one player (`sessionStorage` id).
+- Redis keys: `gc:room:CODE` (room JSON), `gc:room:CODE:p` (players hash), `gc:room:CODE:g` (guesses hash, field `round:playerId`), `gc:room:CODE:c` (chat hash, field `time:playerId`, max 200 per room, 1 message/second per player).
+- **Chat** (Geo Clue only for now): 💬 button bottom-left in lobby, game and final screen. `get` returns `chat` sorted by time. After the game ends the page keeps checking every 5s for 15 min so chat still works.
 
 ## Name That Team / Hometown Heroes multiplayer
 - Same live-room API as Geo Clue. New room fields: `settings.game` (`'geo'|'ntt'|'hh'`), `settings.hard`, `rounds[i].ans` (the right answer), and guess `pick` (the chosen team). A page redirects a room or challenge that belongs to another game.
@@ -76,6 +94,8 @@ node smoke-room-games.js    # room API with game/hard/ans/pick, Geo Clue redirec
 node smoke-ntt.js           # Name That Team solo
 node smoke-ntt-multi.js     # Name That Team challenge + live room
 node smoke-hh.js            # Hometown Heroes
+node smoke-chat.js          # Geo Clue live room chat
+node smoke-board.js         # Geo Clue leaderboard: api/board.js + home board / posting in the page
 ```
 These print what happened at each step. Read the output and check it makes sense. They fake TMDB/iTunes/Google/Redis, so they test the game logic, not the real services. After changing a game, also run a quick syntax check of its script.
 

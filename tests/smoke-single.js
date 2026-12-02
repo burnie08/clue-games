@@ -52,13 +52,16 @@ async function geo(){
   let n=0;class SVS{async getPanorama(r){n++;return{data:{location:{pano:'P'+n,latLng:new LL(r.location.lat,r.location.lng),description:'X'}}}}}
   w.__LL=LL;
   w.google={maps:{importLibrary:async k=>({core:{LatLngBounds:class{extend(){}},SymbolPath:{CIRCLE:0}},maps:{Map,Polyline:O},streetView:{StreetViewPanorama:Pano,StreetViewService:SVS,StreetViewSource:{GOOGLE:'g',OUTDOOR:'o'}},marker:{Marker}})[k]}};});
- w.eval(src+';window.__t={g:()=>game,map:()=>map};');
+  w.eval(fs.readFileSync(path.join(ROOT,'data/world.js'),'utf8')); w.eval(src+';window.__t={g:()=>game,map:()=>map};');
  await sleep(50);
  console.log('GEO   start: home on',on(d,'#home'),'| google script loaded yet:',[...d.scripts].some(s=>/maps.googleapis/.test(s.src)),'| unl selects:',d.querySelector('#hPack').value,d.querySelector('#hMove').value,d.querySelector('#hTimer').value,'|',d.querySelector('#hUsage').textContent);
  d.querySelector('#hDaily').click(); await sleep(50); await w.__gcReady(); await sleep(200);
  console.log('      after play: home on',on(d,'#home'),'| google script loaded:',[...d.scripts].some(s=>/maps.googleapis/.test(s.src)),'| phase',w.__t.g().phase);
- for(let i=0;i<5;i++){const r=w.__t.g().rounds[i];w.__t.map().ls.click({latLng:new w.__LL(r.lat+1,r.lng+1)});d.querySelector('#guessBtn').click();d.querySelector('#nextBtn').click();}
- console.log('      final panel:',d.querySelector('#resPanel').textContent.replace(/\s+/g,' ').slice(0,90)+'…','| home btn:',!!d.querySelector('#homeBtn'));
+ for(let i=0;i<5;i++){const r=w.__t.g().rounds[i];w.__t.map().ls.click({latLng:new w.__LL(r.lat+1,r.lng+1)});d.querySelector('#guessBtn').click();
+  if(i===0){await sleep(500);console.log('      round 1 clue pop-up on:',on(d,'#clueCard'),'|',d.querySelector('#clueCard').textContent.replace('×','').trim(),'| panel big?',d.querySelector('#resPanel').classList.contains('big'));}
+  d.querySelector('#nextBtn').click();
+  if(i===0){await sleep(500);console.log('      next round: clue hidden',!on(d,'#clueCard'));}}
+ console.log('      final panel:',d.querySelector('#resPanel').textContent.replace(/\s+/g,' ').slice(0,90)+'…','| home btn:',!!d.querySelector('#homeBtn'),'| big:',d.querySelector('#resPanel').classList.contains('big'),'| clue hidden:',!on(d,'#clueCard'));
  d.querySelector('#homeBtn').click(); await sleep(50); console.log('      back home',on(d,'#home'),'| card:',d.querySelector('#todayCard').textContent.trim().replace(/\s+/g,' '));
  console.log('      shared bumps sent:',bumps,'(expect 5) | home meter:',d.querySelector('#hUsage').textContent.replace(/\s+/g,' ').trim());
  d.querySelector('#hSet').click(); await sleep(50); console.log('      settings meter:',d.querySelector('#sMeter').textContent.replace(/\s+/g,' ').trim().slice(0,80)+'…'); d.querySelector('#mclose').click();
@@ -70,7 +73,7 @@ async function geoNoDb(){
   w.localStorage.setItem('gc:settings',JSON.stringify({key:'AIzaX'}));
   w.localStorage.setItem('gc:usage',JSON.stringify({month:new Date().getFullYear()+'-'+String(new Date().getMonth()+1).padStart(2,'0'),panos:4200,maps:3}));
   w.fetch=async()=>({ok:false,status:503,json:async()=>({error:'nodb'})});});
- w.eval(src); await sleep(50);
+ w.eval(fs.readFileSync(path.join(ROOT,'data/world.js'),'utf8')); w.eval(src); await sleep(50);
  console.log('GEO   no database: home on',on(d,'#home'),'| meter:',d.querySelector('#hUsage').textContent.replace(/\s+/g,' ').trim());
 }
 async function world(){

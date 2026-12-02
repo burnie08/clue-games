@@ -27,10 +27,17 @@ nav button.on{background:var(--accent);color:#1a1300}
 .chip{background:#000b;border-radius:8px;padding:6px 10px;font-weight:600;font-size:14px}
 .chip small{color:var(--muted);font-weight:400}
 #timer.low{color:#ff6b6b}
+#edge{position:absolute;inset:0;z-index:6;pointer-events:none;opacity:0;transition:opacity .4s;box-shadow:inset 0 0 40px 14px #ff2a2a}
+#edge.on{opacity:1;animation:edgePulse 1s ease-in-out infinite}
+#edge.fast{animation-duration:.5s}
+@keyframes edgePulse{0%,100%{box-shadow:inset 0 0 24px 6px #ff2a2a66}50%{box-shadow:inset 0 0 70px 22px #ff2a2ae6}}
 #tools{position:absolute;top:10px;right:10px;z-index:6;display:flex;gap:6px}
 #tools button{background:#000b;padding:8px 10px}
-#mapBox{position:absolute;right:12px;bottom:24px;width:320px;height:240px;z-index:7;display:flex;flex-direction:column;gap:6px;transition:width .15s,height .15s;opacity:.85}
-#mapBox:hover,#mapBox.pinned{width:min(620px,60vw);height:min(440px,60vh);opacity:1}
+#mapBox{position:absolute;right:12px;bottom:24px;width:420px;height:310px;z-index:7;display:flex;flex-direction:column;gap:6px;transition:width .15s,height .15s;opacity:.85}
+#mapBox:hover,#mapBox.pinned{width:min(960px,72vw);height:min(680px,74vh);opacity:1}
+#mapPin{position:absolute;top:8px;right:8px;z-index:1;background:#000b;padding:4px 9px;font-size:15px}
+#mapBox.pinned #mapPin{background:var(--accent);color:#1a1300}
+#mapBox.result #mapPin{display:none}
 #map{flex:1;border-radius:10px;overflow:hidden;border:2px solid #000}
 #guessBtn{width:100%}
 #mapToggle{display:none;position:absolute;right:12px;bottom:24px;z-index:7}
@@ -47,6 +54,22 @@ nav button.on{background:var(--accent);color:#1a1300}
 .rounds{display:flex;flex-direction:column;gap:4px;text-align:left;font-size:14px;margin:8px 0 12px}
 .rounds div{display:flex;justify-content:space-between;gap:20px}
 .btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+/* bigger panel for live-room round standings and every final leaderboard */
+#resPanel.big{width:min(640px,94vw);padding:22px 28px;max-height:64vh;overflow:auto;font-size:17px}
+#resPanel.big h2{font-size:34px}
+#resPanel.big .where{font-size:15px}
+#resPanel.big .rounds{font-size:18px;gap:8px;margin:12px 0 16px}
+#resPanel.big .rounds div{padding:6px 10px;border-radius:8px;background:#ffffff08}
+#resPanel.big .rounds div.me{background:#e4b34322;font-weight:700}
+#resPanel.big .rounds div div{padding:0;background:none}
+#resPanel.big .sub{color:var(--muted);font-size:14px;margin-bottom:2px}
+#resPanel.big .btns button{padding:12px 18px;font-size:16px}
+/* spotting-clue pop-up shown after each round */
+#clueCard{position:absolute;top:56px;left:50%;transform:translate(-50%,-12px);z-index:9;width:min(460px,92vw);background:var(--panel);border:1px solid #e4b34366;border-radius:14px;padding:12px 40px 12px 16px;box-shadow:0 10px 40px #000a;text-align:left;opacity:0;pointer-events:none;transition:opacity .35s,transform .35s}
+#clueCard.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#clueCard .ct{color:var(--accent);font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:1px;margin-bottom:4px}
+#clueCard .cx{font-size:16px;line-height:1.45}
+#clueCard .close{position:absolute;right:6px;top:6px;background:none;font-size:20px;padding:4px 8px;color:var(--muted)}
 #msg{position:absolute;inset:0;z-index:9;display:none;align-items:center;justify-content:center;text-align:center;padding:20px;background:var(--bg)}
 #msg.on{display:flex}
 #msg .inner{max-width:480px;color:var(--muted);line-height:1.5}
@@ -64,13 +87,26 @@ nav button.on{background:var(--accent);color:#1a1300}
 .usage .bar{margin:6px 0 2px}
 #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--accent);color:#1a1300;padding:8px 14px;border-radius:8px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;z-index:60}
 #toast.show{opacity:1}
+#chat{position:fixed;left:12px;bottom:24px;z-index:45;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+#chat[hidden],#chatPanel[hidden],#chatBadge[hidden]{display:none}
+#chatBtn{background:#000c;padding:8px 12px;box-shadow:0 4px 16px #0008}
+#chatBadge{background:#ff4d4d;color:#fff;border-radius:9px;padding:0 6px;margin-left:4px;font-size:12px}
+#chatPanel{width:min(320px,86vw);background:var(--panel);border-radius:12px;padding:8px;box-shadow:0 10px 40px #000a;display:flex;flex-direction:column;gap:6px}
+#chatList{max-height:240px;min-height:60px;overflow:auto;font-size:13px;line-height:1.4;display:flex;flex-direction:column;gap:3px;text-align:left;overflow-wrap:anywhere}
+#chatList .empty{color:var(--muted)}
+#chatForm{display:flex;gap:6px}#chatForm input{flex:1;min-width:0;padding:7px 9px}
 @media (max-width:700px){
   #mapBox{display:none;left:0;right:0;bottom:0;width:auto;height:65%;padding:8px;background:var(--bg);opacity:1}
   #mapBox:hover{width:auto;height:65%}
   #mapBox.open{display:flex}
   #mapBox.result{display:flex;height:auto;padding:0}
   #mapToggle{display:block}
+  #mapPin{display:none}
+  #chat{bottom:auto;top:96px}
   #resPanel{bottom:10px;min-width:0;width:92vw}
+  #resPanel.big{width:94vw;padding:16px 16px;max-height:58vh}
+  #resPanel.big .rounds{font-size:16px}
+  #clueCard{top:50px}
 }
 
 /* ---------- home + end screens ---------- */
@@ -102,6 +138,18 @@ nav button.on{background:var(--accent);color:#1a1300}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
 .grid3 select{padding:8px;font-size:14px}
 .logo{cursor:pointer}
+.lbTabs{display:flex;gap:4px;margin-bottom:8px}
+.lbTabs button{flex:1;padding:6px 4px;font-size:13px;background:var(--bg)}
+.lbTabs button.on{background:var(--accent);color:#1a1300;font-weight:700}
+.lbRow{display:flex;gap:8px;padding:5px 6px;border-radius:8px;font-size:14px;align-items:baseline}
+.lbRow.me{background:#ffffff14;font-weight:700}
+.lbRow .lbRank{width:28px;color:var(--muted);flex:none}
+.lbRow .lbName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lbRow .lbScore{flex:none}.lbRow small{color:var(--muted);font-weight:400}
+.lbSep{border-top:1px dashed #3a4050;margin:6px 0}
+.lbMsg{color:var(--muted);font-size:13px;padding:6px}
+.lbPost{display:flex;gap:6px;margin:10px 0}
+.lbPost input{flex:1;min-width:0}
 .rcode{font-size:60px;font-weight:800;letter-spacing:12px;color:var(--accent);line-height:1.1}
 #hCode{text-transform:uppercase;letter-spacing:3px}
 </style>
@@ -120,6 +168,7 @@ nav button.on{background:var(--accent);color:#1a1300}
 <div id="game">
   <div id="pano"></div>
   <div id="block"></div>
+  <div id="edge"></div>
   <div id="hud">
     <div class="chip" id="hRound"></div>
     <div class="chip" id="hScore"></div>
@@ -129,14 +178,23 @@ nav button.on{background:var(--accent);color:#1a1300}
   <div id="tools"><button id="backBtn" title="Return to start">⟲ Start</button></div>
   <button id="mapToggle" class="primary">🗺 Map</button>
   <div id="mapBox">
+    <button id="mapPin" title="Keep the map big">⤢</button>
     <div id="map"></div>
     <button id="guessBtn" class="primary" disabled>Place a pin on the map</button>
   </div>
   <div id="resPanel"></div>
+  <div id="clueCard" role="status"><button class="close" id="clueX" aria-label="Close clue">×</button><div class="ct" id="clueT"></div><div class="cx" id="clueTx"></div></div>
   <div id="msg"><div class="inner" id="msgInner">Loading…</div></div>
 </div>
 <div id="modal" hidden><div class="mbox"><button class="close" id="mclose">×</button><div id="mbody"></div></div></div>
 <div id="toast"></div>
+<div id="chat" hidden>
+  <div id="chatPanel" hidden>
+    <div id="chatList"></div>
+    <form id="chatForm"><input id="chatIn" maxlength="200" placeholder="Say something…" autocomplete="off"><button class="primary">Send</button></form>
+  </div>
+  <button id="chatBtn">💬 Chat<span id="chatBadge" hidden></span></button>
+</div>
 <section id="home" class="screen"><div class="hwrap">
   <div class="hicon">🌍</div>
   <div class="hlogo">Geo<span>Clue</span></div>
@@ -157,6 +215,7 @@ nav button.on{background:var(--accent);color:#1a1300}
     <p class="help" style="margin:8px 0 0">Pick the live room's map, movement and round timer above. As host you can still change movement and timer in the lobby. You can also finish any game and tap <b>⚔ Challenge a friend</b> to send a link.</p>
   </div>
   <div id="hStatsRow"></div>
+  <div id="hBoard" class="opts"></div>
   <div class="tag" id="hUsage" style="font-size:12px;margin-bottom:6px"></div>
   <div class="hmini"><button id="hHow">How to play</button><button id="hStats">Stats</button><button id="hSet">⚙ Settings</button></div>
   <a class="back" href="index.html">← All games</a>
@@ -187,6 +246,82 @@ const R_ASIA = [['Japan', 33, 43.5, 130.5, 145, 2], ['South Korea', 34.5, 38, 12
 const R_AFRICA = [['South Africa', -34.5, -23, 18, 32, 1.5], ['Kenya', -4.5, 1, 34, 41, 0.5], ['Nigeria', 5, 13, 3, 14, 0.5], ['Ghana', 5, 11, -3, 1, 0.4], ['Senegal', 12.5, 16.5, -17.5, -11.5, 0.3],
   ['Botswana', -26, -18, 20, 29, 0.3], ['Uganda', -1.5, 4, 29.5, 35, 0.3], ['Tunisia', 33, 37.3, 8, 11, 0.3]];
 const R_OCEANIA = [['Australia (East)', -38.5, -17, 140, 153.5, 2], ['Australia (West)', -35, -30, 115, 121, 0.5], ['New Zealand', -46.5, -34.5, 166.5, 178.5, 0.8]];
+// Washington State: west side (Seattle, Puget Sound, coast) gets more weight than the drier east.
+const R_WA = [['Puget Sound', 46.8, 48.95, -123.2, -121.8, 3], ['Western Washington', 45.6, 48.95, -124.7, -121.3, 2], ['Eastern Washington', 45.95, 48.95, -121.3, -117.05, 2.5]];
+// Rough outline of Washington [lng, lat]. Places outside it (Oregon, Idaho, Canada) are skipped.
+const WA_SHAPE = [[-124.8, 48.45], [-123.25, 48.25], [-123.25, 48.75], [-123.05, 49.0], [-117.03, 49.0], [-117.03, 46.42], [-116.92, 46.0], [-118.98, 46.0],
+  [-119.3, 45.93], [-120.9, 45.65], [-121.5, 45.7], [-122.3, 45.55], [-122.76, 45.62], [-122.9, 46.1], [-123.5, 46.25], [-124.1, 46.25], [-124.2, 46.9], [-124.7, 47.9]];
+function inShape(shape, lat, lng) {
+  let inside = false;
+  for (let i = 0, j = shape.length - 1; i < shape.length; j = i++) {
+    const [xi, yi] = shape[i], [xj, yj] = shape[j];
+    if ((yi > lat) !== (yj > lat) && lng < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+// Region boxes spill into neighbours (the Canada box holds a lot of the northern US).
+// After a spot is found, its real country is looked up on the World Clue map (data/world.js,
+// loaded once when locations are picked) and spots in the wrong country are skipped.
+// Regions missing here (Puerto Rico, Hong Kong: not on that map) are not checked.
+const REGION_ISO = { 'USA West': 'us', 'USA Central': 'us', 'USA East': 'us', 'Hawaii': 'us', 'Puget Sound': 'us', 'Western Washington': 'us', 'Eastern Washington': 'us',
+  'Canada': 'ca', 'Mexico': 'mx', 'Guatemala': 'gt', 'Colombia': 'co', 'Ecuador': 'ec', 'Peru': 'pe', 'Bolivia': 'bo', 'Brazil': 'br', 'Uruguay': 'uy', 'Argentina': 'ar', 'Chile': 'cl',
+  'UK': 'gb', 'Ireland': 'ie', 'France': 'fr', 'Spain': 'es', 'Portugal': 'pt', 'Italy': 'it', 'Germany': 'de', 'Netherlands': 'nl', 'Belgium': 'be', 'Switzerland': 'ch',
+  'Austria': 'at', 'Poland': 'pl', 'Czechia': 'cz', 'Hungary': 'hu', 'Romania': 'ro', 'Bulgaria': 'bg', 'Greece': 'gr', 'Croatia': 'hr', 'Slovenia': 'si', 'Serbia': 'rs',
+  'Norway': 'no', 'Sweden': 'se', 'Finland': 'fi', 'Denmark': 'dk', 'Estonia': 'ee', 'Latvia': 'lv', 'Lithuania': 'lt', 'Iceland': 'is', 'Turkey': 'tr', 'Russia': 'ru',
+  'Japan': 'jp', 'South Korea': 'kr', 'Taiwan': 'tw', 'Thailand': 'th', 'Malaysia': 'my', 'Indonesia': 'id', 'Philippines': 'ph', 'India': 'in', 'Sri Lanka': 'lk',
+  'Bangladesh': 'bd', 'Cambodia': 'kh', 'Mongolia': 'mn', 'Kyrgyzstan': 'kg', 'Israel': 'il', 'Jordan': 'jo', 'UAE': 'ae', 'Singapore': 'sg',
+  'South Africa': 'za', 'Kenya': 'ke', 'Nigeria': 'ng', 'Ghana': 'gh', 'Senegal': 'sn', 'Botswana': 'bw', 'Uganda': 'ug', 'Tunisia': 'tn',
+  'Australia (East)': 'au', 'Australia (West)': 'au', 'New Zealand': 'nz' };
+let borders = null, bordersLoading = null, bordersFailed = false;   // { code: { box:[x0,y0,x1,y1], rings:[[[x,y]…]…] } }, map units: x=(lng+180)*20, y=(90-lat)*20
+function loadBorders() {
+  if (borders || bordersFailed) return Promise.resolve(borders);
+  return bordersLoading || (bordersLoading = new Promise(ok => {
+    const build = () => {
+      const W = window.WORLD; if (!W) return ok(null);
+      borders = {};
+      for (const k in W) {
+        if (k[0] === '_' || !W[k] || !W[k].d) continue;
+        const toks = W[k].d.match(/[MLlZz]|-?\d+(?:\.\d+)?/g) || [], rings = [], box = [1e9, 1e9, -1e9, -1e9];
+        let cur = null, x = 0, y = 0, cmd = 'M';
+        for (let i = 0; i < toks.length;) {
+          const t = toks[i];
+          if (/[MLlZz]/.test(t)) { cmd = t; i++; if (t === 'z' || t === 'Z') cur = null; continue; }
+          const a = +toks[i], b = +toks[i + 1]; i += 2;
+          if (cmd === 'M') { x = a; y = b; cur = [[x, y]]; rings.push(cur); cmd = 'L'; }
+          else { if (cmd === 'l') { x += a; y += b; } else { x = a; y = b; } if (!cur) { cur = [[x, y]]; rings.push(cur); } else cur.push([x, y]); }
+          box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y);
+        }
+        borders[k] = { box, rings };
+      }
+      ok(borders);
+    };
+    if (window.WORLD) return build();
+    const s = document.createElement('script'); s.src = 'data/world.js';
+    const t = setTimeout(() => { bordersFailed = true; ok(null); }, 8000);   // slow network: play without the check
+    s.onload = () => { clearTimeout(t); build(); }; s.onerror = () => { clearTimeout(t); bordersFailed = true; ok(null); };
+    document.head.appendChild(s);
+  }));
+}
+function inCountry(c, x, y) {
+  if (!c || x < c.box[0] || x > c.box[2] || y < c.box[1] || y > c.box[3]) return false;
+  let inside = false;
+  for (const r of c.rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const [xi, yi] = r[i], [xj, yj] = r[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+// true unless the spot is clearly inside a different country. A spot on no country at all
+// (coast roads, bridges: the outline is only roughly drawn) is kept.
+function rightCountry(region, lat, lng) {
+  const want = REGION_ISO[region];
+  if (!borders || !want || !borders[want]) return true;
+  const x = (lng + 180) * 20, y = (90 - lat) * 20;
+  if (inCountry(borders[want], x, y)) return true;
+  for (const k in borders) if (k !== want && inCountry(borders[k], x, y)) return false;
+  return true;
+}
 
 const PACKS = {
   world:    { name: 'World',    size: 14917, center: { lat: 20, lng: 0 },   zoom: 1, regions: [...R_USA, ...R_AMERICAS_OTHER, ...R_EUROPE, ...R_ASIA, ...R_AFRICA, ...R_OCEANIA] },
@@ -194,10 +329,111 @@ const PACKS = {
   americas: { name: 'Americas', size: 12000, center: { lat: 5, lng: -80 },  zoom: 2, regions: [...R_USA, ...R_AMERICAS_OTHER] },
   europe:   { name: 'Europe',   size: 4500,  center: { lat: 52, lng: 15 },  zoom: 3, regions: R_EUROPE },
   asia:     { name: 'Asia',     size: 9000,  center: { lat: 25, lng: 100 }, zoom: 2, regions: R_ASIA },
-  oceania:  { name: 'Australia & NZ', size: 5000, center: { lat: -30, lng: 150 }, zoom: 3, regions: R_OCEANIA }
+  oceania:  { name: 'Australia & NZ', size: 5000, center: { lat: -30, lng: 150 }, zoom: 3, regions: R_OCEANIA },
+  wa:       { name: 'Washington Only', size: 700, center: { lat: 47.3, lng: -120.6 }, zoom: 6, regions: R_WA, radius: 15000, shape: WA_SHAPE }
 };
 const MOVES = { move: 'Moving', nomove: 'No move', nmpz: 'NMPZ' };
 const ROUNDS = 5;
+
+// ============================================================
+// SPOTTING CLUES — one pops up after each round, for the region
+// the location came from. Picked by pano ID so everyone in a
+// live room sees the same clue.
+// ============================================================
+const US_CLUES = ['Yellow center lines, white edge lines and speed limits in mph are classic USA.', 'Big green highway signs with white letters are a US giveaway.', 'Mailboxes on posts at the roadside are a very American sight.'];
+const AU_CLUES = ['Australia drives on the left. Look for gum trees and red dirt.', 'Yellow diamond warning signs, sometimes with a kangaroo on them, mean Australia.'];
+const CLUES = {
+  'USA West': [...US_CLUES, 'Desert, big mountains and wide open sky are typical of the US West.'],
+  'USA Central': [...US_CLUES, 'Flat farmland and tall grain elevators point to the Great Plains.'],
+  'USA East': [...US_CLUES, 'Thick leafy forest and old brick towns are typical of the US East.'],
+  'Hawaii': ['Black volcanic rock, palm trees and US-style signs mean Hawaii.', 'Hawaiian street names are full of vowels, like Kalanianaʻole.'],
+  'Canada': ['Canada looks a lot like the US, but speed signs are in km/h.', 'In Quebec, signs are in French and stop signs say ARRÊT.', 'Endless evergreen forest plus km/h signs is a strong Canada hint.'],
+  'Mexico': ['Mexico has lots of topes, big speed bumps, and signs in Spanish.', 'Bright painted walls and Spanish shop signs are common in Mexican towns.'],
+  'Guatemala': ['Colourful "chicken buses", volcanoes and Spanish signs point to Guatemala.'],
+  'Puerto Rico': ['Puerto Rico mixes US-style roads with Spanish signs.', 'In Puerto Rico, distances are in km but speed limits are in mph.'],
+  'Colombia': ['Colombia: steep green mountains, Spanish signs and yellow licence plates.'],
+  'Ecuador': ['Ecuador sits right on the equator. Look for the Andes and Spanish signs.'],
+  'Peru': ['Peru has a dry desert coast and the high Andes. Mud-brick homes are common.'],
+  'Bolivia': ['Bolivia has high, flat, dry plains called the Altiplano. It has no coast.'],
+  'Brazil': ['Brazil speaks Portuguese, not Spanish. Watch for words like "rua" and "avenida".', 'Red dirt roads are a strong Brazil hint.', 'Newer Brazilian plates are white with a blue band on top.'],
+  'Uruguay': ['Uruguay is small and very flat, with grassy farmland and Spanish signs.'],
+  'Argentina': ['Argentina has the flat pampas and the dry, windy south called Patagonia.', 'Argentine plates are white with a blue band on top.'],
+  'Chile': ['Chile is long and thin, with the Andes always on one side.'],
+  'UK': ['The UK drives on the left and uses miles.', 'UK cars have white plates on the front and yellow plates on the back.'],
+  'Ireland': ['Ireland drives on the left, but speed signs are in km/h.', 'Irish signs show Irish and English, and warning signs are yellow diamonds.'],
+  'France': ['French plates are white with blue strips on both sides.', 'French roadside posts are white with a black stripe and a red reflector.'],
+  'Spain': ['Spain: dry hills, olive groves in the south and signs in Spanish.', 'Spanish towns often have white or cream houses with clay roofs.'],
+  'Portugal': ['Portuguese words like "rua" look a bit like Spanish, but spelled differently.', 'Portugal has lots of white houses with orange roofs.'],
+  'Italy': ['Italian plates are white with blue strips on both sides.', 'Italian towns sit on hills with old stone buildings and terracotta roofs.'],
+  'Germany': ['Every German village has a yellow sign with its name at the edge of town.', 'German words are long and use letters like ß and ü.'],
+  'Netherlands': ['The Netherlands is very flat, with canals and bike paths everywhere.', 'Dutch licence plates are yellow.'],
+  'Belgium': ['Belgian plates are white with red letters.', 'Belgian signs are in Dutch in the north and French in the south.'],
+  'Switzerland': ['Switzerland: big mountains, tidy towns and signs in German, French or Italian.'],
+  'Austria': ['Austria: the Alps, German signs and red-white-red flags.'],
+  'Poland': ['Polish uses letters like ł, ż and ś.'],
+  'Czechia': ['Czech uses letters like ř and ě that no other language has.'],
+  'Hungary': ['Hungarian words are long with accents like ő and ű.'],
+  'Romania': ['Romanian uses letters like ș and ț. Horse carts still show up in villages.'],
+  'Bulgaria': ['Bulgaria writes in the Cyrillic alphabet, like Russian.'],
+  'Greece': ['Greek signs use the Greek alphabet, often with English below.'],
+  'Croatia': ['Croatia: rocky coast, red roofs and letters like č and š.'],
+  'Slovenia': ['Slovenia: green hills, the Alps and letters like č, š and ž.'],
+  'Serbia': ['Serbia mixes Cyrillic and Latin letters on its signs.'],
+  'Norway': ['Norway: fjords, steep mountains and yellow center lines.'],
+  'Sweden': ['Red wooden houses and forest are classic Sweden. Look for å, ä and ö.'],
+  'Finland': ['Finland is endless forest and lakes. Finnish words have double letters like "aa".'],
+  'Denmark': ['Denmark is flat farmland. Danish uses the letters æ and ø.'],
+  'Estonia': ['Estonia is flat and forested. Estonian uses the letter õ.'],
+  'Latvia': ['Latvian marks long vowels with a line on top, like ā and ē.'],
+  'Lithuania': ['Lithuanian uses letters with little tails, like ą and ų.'],
+  'Iceland': ['Iceland has almost no trees, just moss on lava rock. Look for þ and ð.'],
+  'Turkey': ['Turkish uses letters like ğ and ş. Mosques with tall minarets are common.'],
+  'Russia': ['Russia: Cyrillic signs and long straight roads through birch forest.'],
+  'Japan': ['Japan drives on the left.', 'Japan has black-and-yellow striped poles and lots of overhead wires.', 'Tiny boxy "kei" cars with yellow plates are a Japan giveaway.'],
+  'South Korea': ['Korean letters are circles and lines grouped into little blocks.'],
+  'Taiwan': ['Taiwan: Chinese characters, scooters everywhere and driving on the right.'],
+  'Thailand': ['Thailand drives on the left. Thai script has lots of little loops.'],
+  'Malaysia': ['Malaysia drives on the left. Signs are in Malay with normal Latin letters.', 'Malaysian plates are black with white letters.'],
+  'Indonesia': ['Indonesia drives on the left. Black plates and lots of motorbikes.'],
+  'Philippines': ['The Philippines: colourful jeepneys and English or Filipino signs.'],
+  'India': ['India drives on the left. Busy roads, tuk-tuks and Hindi or other scripts.'],
+  'Sri Lanka': ['Sri Lanka drives on the left. Sinhala script is very round and curly.'],
+  'Bangladesh': ['Bangladesh drives on the left. Bengali letters hang from a flat top line.'],
+  'Cambodia': ['Cambodia drives on the right. Khmer script is curly, with flat rice fields all around.'],
+  'Mongolia': ['Mongolia: huge treeless grassland and Cyrillic signs.'],
+  'Kyrgyzstan': ['Kyrgyzstan: tall snowy mountains and Cyrillic signs.'],
+  'Israel': ['Israeli signs show Hebrew, Arabic and English.'],
+  'Jordan': ['Jordan: dry desert, Arabic and English signs, and sand-coloured stone buildings.'],
+  'UAE': ['The UAE: desert, huge modern highways and Arabic and English signs.'],
+  'Singapore': ['Singapore drives on the left. Very tidy, tall housing blocks and lots of trees.'],
+  'Hong Kong': ['Hong Kong drives on the left. Tall towers with Chinese and English signs.'],
+  'South Africa': ['South Africa drives on the left, with wide dry open land.'],
+  'Kenya': ['Kenya drives on the left. Red soil, and yellow plates on the back of cars.'],
+  'Nigeria': ['Nigeria drives on the right. English signs and very busy roads.'],
+  'Ghana': ['Ghana drives on the right. English signs and red-brown dirt roads.'],
+  'Senegal': ['Senegal drives on the right. French signs and sandy roads.'],
+  'Botswana': ['Botswana drives on the left. Flat dry bush and very few people.'],
+  'Uganda': ['Uganda drives on the left. Lush green hills and red dirt roads.'],
+  'Tunisia': ['Tunisia: Arabic and French signs, and white buildings with blue doors.'],
+  'Australia (East)': AU_CLUES,
+  'Australia (West)': AU_CLUES,
+  'New Zealand': ['New Zealand drives on the left. Green hills, sheep and tall tree ferns.'],
+  'Puget Sound': ['Puget Sound: water and ferries all around, plus tall evergreen trees.'],
+  'Western Washington': ['West of the Cascades it rains a lot, so the forest is dark, mossy and evergreen.'],
+  'Eastern Washington': ['East of the Cascades it is dry: wheat fields and rolling brown hills.']
+};
+let clueTimer = 0, clueFor = null;
+function hideClue() { clearTimeout(clueTimer); clueFor = null; const c = $('#clueCard'); if (c) c.classList.remove('on'); }
+function showClue(r) {
+  const list = r && CLUES[r.region];
+  if (!list || !list.length) { hideClue(); return; }
+  const key = r.pano || r.region;
+  if (clueFor === key) return;   // already showing (or closed) for this round
+  hideClue(); clueFor = key;
+  $('#clueT').textContent = '💡 Spotting clue · ' + r.region;
+  $('#clueTx').textContent = list[hash(key) % list.length];
+  clueTimer = setTimeout(() => $('#clueCard').classList.add('on'), 400);
+}
 
 // ---------- helpers ----------
 const $ = s => document.querySelector(s);
@@ -228,8 +464,8 @@ function hideMsg() { $('#msg').classList.remove('on'); }
 
 // ---------- settings & usage ----------
 let settings = Object.assign({ key: '', pack: 'world', move: 'move', timer: 0, units: 'mi', cap: 4000, livePack: 'world', liveMove: 'move', liveTimer: 120, music: true, sfx: true, mute: false }, LS.get('gc:settings', {}));
-const LIVE_TIMERS = [0, 30, 60, 90, 120, 180, 300];
-const timerName = t => !t ? 'No timer' : t % 60 ? t + 's' : (t / 60) + ' min';
+const LIVE_TIMERS = [0, 30, 60, 90, 120, 150, 180, 300];
+const timerName = t => !t ? 'No timer' : t < 60 ? t + 's' : t % 60 ? Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0') + ' min' : (t / 60) + ' min';
 // Optional: a key stored in Vercel (Settings → Environment Variables → GOOGLE_MAPS_KEY) is served by /api/config,
 // so every device works without pasting the key. A key typed into ⚙ Settings takes priority.
 let serverKey = '';
@@ -440,19 +676,43 @@ function initMap() {
 
 // ---------- finding locations (metadata lookups are free) ----------
 function weightedPick(list, rng) { const tot = list.reduce((a, r) => a + r[5], 0); let x = rng() * tot; for (const r of list) { x -= r[5]; if (x <= 0) return r; } return list[list.length - 1]; }
+// Skip short isolated roads (a lone 2-mile trail, a tiny island road): look for other Street View
+// 3.5–6.5 km away in 12 directions. A real road leaves the circle at least twice; a short isolated
+// road never reaches it. Metadata only, so free; all 12 lookups run at once.
+const RING_KM = 5, RING_N = 12, RING_R = 1500, RING_MIN = 2;
+async function notIsolated(lat, lng) {
+  const reqs = [];
+  for (let k = 0; k < RING_N; k++) {
+    const a = k / RING_N * 2 * Math.PI;
+    const p = { lat: lat + RING_KM / 111.32 * Math.cos(a), lng: lng + RING_KM / (111.32 * Math.max(0.2, Math.cos(lat * Math.PI / 180))) * Math.sin(a) };
+    const req = { location: p, radius: RING_R, preference: 'nearest' };
+    if (G.StreetViewSource && G.StreetViewSource.GOOGLE) req.sources = [G.StreetViewSource.GOOGLE]; else req.source = 'outdoor';
+    reqs.push(sv.getPanorama(req).then(({ data }) => !!(data && data.location && data.location.pano), () => false));
+  }
+  return (await Promise.all(reqs)).filter(Boolean).length >= RING_MIN;
+}
 async function findLocation(rng, pack) {
-  for (let i = 0; i < 30; i++) {
-    const r = weightedPick(PACKS[pack].regions, rng);
+  const P = PACKS[pack];
+  let fallback = null, wrongFallback = null;   // used only if every try fails (isolated road / wrong country)
+  await loadBorders();
+  for (let i = 0; i < (P.shape ? 60 : 40); i++) {
+    const r = weightedPick(P.regions, rng);
     const location = { lat: r[1] + rng() * (r[2] - r[1]), lng: r[3] + rng() * (r[4] - r[3]) };
-    const req = { location, radius: 50000, preference: 'nearest' };
+    if (P.shape && !inShape(P.shape, location.lat, location.lng)) continue;   // free skip: point is outside the state
+    if (!rightCountry(r[0], location.lat, location.lng)) continue;            // free skip: point is in a neighbouring country
+    const req = { location, radius: P.radius || 50000, preference: 'nearest' };
     if (G.StreetViewSource && G.StreetViewSource.GOOGLE) req.sources = [G.StreetViewSource.GOOGLE]; else req.source = 'outdoor';
     try {
       const { data } = await sv.getPanorama(req);
-      if (data && data.location && data.location.pano) {
-        return { pano: data.location.pano, lat: data.location.latLng.lat(), lng: data.location.latLng.lng(), desc: data.location.description || '', region: r[0], heading: Math.round(rng() * 360), guess: null, km: null, pts: null };
+      if (data && data.location && data.location.pano && (!P.shape || inShape(P.shape, data.location.latLng.lat(), data.location.latLng.lng()))) {
+        const spot = { pano: data.location.pano, lat: data.location.latLng.lat(), lng: data.location.latLng.lng(), desc: data.location.description || '', region: r[0], heading: Math.round(rng() * 360), guess: null, km: null, pts: null };
+        if (!rightCountry(r[0], spot.lat, spot.lng)) { if (!wrongFallback) wrongFallback = spot; continue; }   // nearest road crossed a border
+        if (await notIsolated(spot.lat, spot.lng)) return spot;
+        if (!fallback) fallback = spot;
       }
     } catch (e) { /* no coverage near this point — try another */ }
   }
+  if (fallback || wrongFallback) return fallback || wrongFallback;
   throw new Error('Could not find Street View coverage. Try again.');
 }
 
@@ -514,7 +774,9 @@ function resume() {
 function total() { return game.rounds.reduce((a, r) => a + (r.pts || 0), 0); }
 function hud() {
   $('#hRound').innerHTML = `Round <b>${Math.min(game.idx + 1, ROUNDS)}</b><small>/${ROUNDS}</small>`;
-  $('#hScore').innerHTML = `${total().toLocaleString()} <small>pts</small>`;
+  // live rooms: keep this round's points hidden until the round is revealed for everyone
+  const shown = game.mode === 'live' && game.phase !== 'result' ? total() - ((game.rounds[game.idx] || {}).pts || 0) : total();
+  $('#hScore').innerHTML = `${shown.toLocaleString()} <small>pts</small>`;
   $('#hMode').innerHTML = modeLabel();
 }
 function clearResultLayers() { resultLayers.forEach(l => l.setMap(null)); resultLayers = []; }
@@ -522,9 +784,9 @@ function clearResultLayers() { resultLayers.forEach(l => l.setMap(null)); result
 function showRound() {
   if (overCap()) { showMsg(`${shared ? 'Everyone has' : 'You\'ve'} used <b>${usedPanos().toLocaleString()}</b> Street View loads this month, which hits your limit of ${settings.cap.toLocaleString()}.<br><br>Google gives 5,000 free per month. You can raise the limit in ⚙ Settings, or wait for next month.`); return; }
   const r = game.rounds[game.idx];
-  hud(); clearResultLayers();
-  $('#resPanel').classList.remove('on');
-  $('#mapBox').classList.remove('result', 'open', 'pinned');
+  hud(); clearResultLayers(); hideClue();
+  $('#resPanel').classList.remove('on', 'big');
+  $('#mapBox').classList.remove('result', 'open'); $('#mapBox').classList.toggle('pinned', !!settings.mapBig);
   if (guessMarker) guessMarker.setMap(null);
   $('#guessBtn').disabled = true; $('#guessBtn').textContent = 'Place a pin on the map';
   map.setCenter(P().center); map.setZoom(P().zoom);
@@ -542,19 +804,21 @@ function showRound() {
   $('#backBtn').hidden = nmpz;
   startTimer();
 }
+function edge(left) { const e = $('#edge'); e.classList.toggle('on', left > 0 && left <= 10); e.classList.toggle('fast', left > 0 && left <= 5); }
+function hideTimer() { $('#timer').hidden = true; edge(0); }
 function startTimer() {
-  clearInterval(timerId);
+  clearInterval(timerId); edge(0);
   const t = $('#timer');
   if (!game.timer) { t.hidden = true; return; }
   let left = game.timer; t.hidden = false;
   if (game.mode === 'live' && live && live.data) left = Math.max(1, Math.round(game.timer - (Date.now() + live.skew - live.data.room.startedAt) / 1000));
-  const draw = () => { t.textContent = `⏱ ${left}s`; t.classList.toggle('low', left <= 10); };
+  const draw = () => { t.textContent = `⏱ ${left}s`; t.classList.toggle('low', left <= 10); edge(left); };
   draw();
   timerId = setInterval(() => { left--; draw(); if (left > 0 && left <= 5) Snd.play('tick', 0, left === 1); if (left <= 0) { clearInterval(timerId); makeGuess(true); } }, 1000);
 }
 function makeGuess(timedOut) {
   if (!game || game.phase !== 'play') return;
-  clearInterval(timerId);
+  clearInterval(timerId); edge(0);
   const r = game.rounds[game.idx];
   if (guessMarker && guessMarker.getMap()) {
     const p = guessMarker.getPosition(); r.guess = { lat: p.lat(), lng: p.lng() };
@@ -578,7 +842,7 @@ function drawRoundOnMap(r, i, bounds) {
 function mapsLink(r) { return `https://www.google.com/maps/@?api=1&map_action=pano&pano=${encodeURIComponent(r.pano)}`; }
 function showResult() {
   const r = game.rounds[game.idx];
-  hud(); clearInterval(timerId); $('#timer').hidden = true;
+  hud(); clearInterval(timerId); hideTimer();
   if (guessMarker) guessMarker.setMap(null);
   $('#block').classList.remove('on');
   $('#mapBox').classList.add('result'); $('#mapBox').classList.remove('open');
@@ -591,7 +855,8 @@ function showResult() {
     <div class="dist">${r.guess ? `Your guess was <b>${fmtDist(r.km)}</b> away` : 'No guess placed'}</div>
     <div class="where">📍 ${esc(r.desc || r.region)} · <a href="${mapsLink(r)}" target="_blank">open in Google Maps</a></div>
     <div class="btns"><button class="primary" id="nextBtn">${last ? 'See final score' : 'Next round →'}</button></div>`;
-  $('#resPanel').classList.add('on');
+  $('#resPanel').classList.remove('big'); $('#resPanel').classList.add('on');
+  showClue(r);
   $('#nextBtn').onclick = () => {
     if (game.phase !== 'result') return;
     if (last) { game.phase = 'final'; if (game.mode === 'daily') recordStat(); save(); showFinal(); }
@@ -599,23 +864,24 @@ function showResult() {
   };
 }
 function showFinal() {
-  game.idx = ROUNDS - 1; hud(); clearInterval(timerId); $('#timer').hidden = true;
+  game.idx = ROUNDS - 1; hud(); clearInterval(timerId); hideTimer();
   if (guessMarker) guessMarker.setMap(null);
   $('#block').classList.remove('on');
   $('#mapBox').classList.add('result');
   clearResultLayers();
   const b = new G.LatLngBounds(); game.rounds.forEach((r, i) => drawRoundOnMap(r, i, b)); map.fitBounds(b, 60);
-  const t = total();
-  $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:1px">Final score · ${modeLabel()}</div><h2>${t.toLocaleString()} <span style="font-size:15px;color:var(--muted)">/ 25,000</span></h2>
+  const t = total(); hideClue();
+  $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:1px">Final score · ${modeLabel()}</div><h2>${t.toLocaleString()} <span style="font-size:15px;color:var(--muted)">/ 25,000</span></h2>
     <div class="bar"><div style="width:${t / 250}%"></div></div>
     <div class="rounds">${game.rounds.map((r, i) => `<div><span>${i + 1}. <a href="${mapsLink(r)}" target="_blank">${esc(r.region)}</a></span><span>${r.guess ? fmtDist(r.km) : '—'} · <b>${(r.pts || 0).toLocaleString()}</b></span></div>`).join('')}</div>
-    ${game.mode === 'daily' ? statsRow() : ''}${game.mode === 'chal' ? chalBoard() : ''}
+    ${game.mode === 'daily' ? statsRow() + '<div id="lbLine"></div>' : ''}${game.mode === 'chal' ? chalBoard() : ''}
     <div class="btns"><button class="primary" id="shareBtn">Copy result</button><button id="chalBtn">${game.mode === 'chal' ? '⚔ Send results back' : '⚔ Challenge a friend'}</button>${game.mode === 'unl' ? '<button id="againBtn">New game →</button>' : ''}<button id="homeBtn">⌂ Back to home</button></div>`;
-  $('#resPanel').classList.add('on');
+  $('#resPanel').classList.add('on', 'big');
   $('#shareBtn').onclick = () => copy(shareText());
   if ($('#againBtn')) $('#againBtn').onclick = () => startUnlimited(true);
   $('#chalBtn').onclick = shareChallenge;
   $('#homeBtn').onclick = showHome;
+  if (game.mode === 'daily') finalBoardLine();
 }
 function shareText() {
   const sq = p => p >= 4000 ? '🟩' : p >= 2000 ? '🟨' : p >= 500 ? '🟧' : '🟥';
@@ -631,6 +897,7 @@ async function copy(t) {
 // ---------- buttons ----------
 $('#guessBtn').onclick = () => makeGuess(false);
 $('#mapToggle').onclick = () => $('#mapBox').classList.toggle('open');
+$('#mapPin').onclick = e => { e.stopPropagation(); const on = $('#mapBox').classList.toggle('pinned'); settings.mapBig = on; saveSettings(); };
 $('#backBtn').onclick = () => { if (game && game.phase === 'play') { const r = game.rounds[game.idx]; pano.setPano(r.pano); pano.setPov({ heading: r.heading, pitch: 0 }); pano.setZoom(0); } };
 document.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || homeOn() || !$('#modal').hidden) return;
@@ -728,8 +995,96 @@ function statsRow() {
   const v = Object.values(LS.get('gc:stats', {})), avg = v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : 0;
   return statsRowHtml([v.length, 'Dailies'], [avg.toLocaleString(), 'Average'], [(v.length ? Math.max(...v) : 0).toLocaleString(), 'Best']);
 }
+// ---------- leaderboard (daily scores, /api/board) ----------
+function pid() {
+  const old = LS.get('gc:pid', '');
+  if (typeof old === 'string' && /^[a-z0-9]{16}$/.test(old)) return old;
+  const a = new Uint8Array(16);
+  try { crypto.getRandomValues(a); } catch (e) { for (let i = 0; i < 16; i++) a[i] = Math.floor(Math.random() * 256); }
+  let p = ''; for (let i = 0; i < 16; i++) p += (a[i] % 36).toString(36);
+  LS.set('gc:pid', p); return p;
+}
+let lbPromise = null;
+// Posts a finished daily once per day. Always resolves (true = on the board), never throws.
+function submitBoard(g) {
+  g = g || game;
+  if (!g || g.mode !== 'daily' || g.phase !== 'final' || !settings.name) return Promise.resolve(false);
+  if (LS.get('gc:lbsent', '') === g.key) return Promise.resolve(true);
+  if (lbPromise) return lbPromise;
+  const pts = g.rounds.reduce((a, r) => a + (r.pts || 0), 0);
+  lbPromise = (async () => {
+    try {
+      const r = await fetch('api/board', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'submit', pid: pid(), name: settings.name, date: g.key, pts }) });
+      if (r.ok) { LS.set('gc:lbsent', g.key); boardDirty = true; return true; }
+    } catch (e) {}
+    return false;
+  })().then(ok => { lbPromise = null; return ok; });
+  return lbPromise;
+}
+function finalBoardLine() {
+  const el = $('#lbLine'); if (!el) return;
+  const done = ok => { const e = $('#lbLine'); if (e) e.textContent = ok ? 'Posted to the leaderboard ✓' : 'Leaderboard unavailable right now. It will retry from the home screen.'; };
+  const send = () => { el.textContent = 'Posting to the leaderboard…'; submitBoard(game).then(done); };
+  if (settings.name) { send(); return; }
+  el.innerHTML = '<div class="lbPost"><input id="lbName" maxlength="24" placeholder="Your name for the leaderboard" autocomplete="off"><button id="lbPost" class="primary">Post</button></div>';
+  $('#lbPost').onclick = () => {
+    const v = $('#lbName').value.trim().slice(0, 24);
+    if (!v) { toast('Enter a name'); return; }
+    settings.name = v; saveSettings(); send();
+  };
+  $('#lbName').onkeydown = e => { if (e.key === 'Enter') $('#lbPost').click(); };
+}
+let boardTab = 'week', boardData = null, boardFail = false, boardReq = 0, boardAt = 0, boardDirty = false;
+async function loadBoard() {
+  // reuse the last load for a minute (each GET costs ~13 database commands); a successful post forces a fresh one
+  if (boardData && !boardFail && !boardDirty && Date.now() - boardAt < 60000) { renderBoard(); return; }
+  const req = ++boardReq;
+  try {
+    const r = await fetch('api/board?pid=' + pid() + '&d=' + dateKey(new Date()), { cache: 'no-store' });
+    const j = r.ok ? await r.json() : null;
+    if (req !== boardReq) return;
+    if (j && j.week && j.month && j.all) { boardData = j; boardFail = false; boardAt = Date.now(); boardDirty = false; } else boardFail = true;
+  } catch (e) { if (req !== boardReq) return; boardFail = true; }
+  renderBoard();
+}
+function renderBoard() {
+  const el = $('#hBoard'); if (!el) return;
+  const tabs = [['week', 'Week'], ['month', 'Month'], ['all', 'All-time']];
+  let body;
+  if (boardFail) body = '<div class="lbMsg">Leaderboard unavailable</div>';
+  else if (!boardData) body = '<div class="lbMsg">Loading…</div>';
+  else {
+    const b = boardData[boardTab], all = boardTab === 'all', me = b.me;
+    const row = (e, you) => `<div class="lbRow${you ? ' me' : ''}"><span class="lbRank">${e.rank}.</span><span class="lbName">${esc(e.name)}${you ? ' (you)' : ''}</span><span class="lbScore">${(+e.score || 0).toLocaleString()} <small>${all ? 'avg · ' + (e.games || 0) + ' games' : 'pts'}</small></span></div>`;
+    const isMe = e => me && me.rank === e.rank && me.name === e.name;
+    body = '';
+    if (all && !(me && me.rank)) body += `<div class="lbMsg">Play ${b.min || 10} dailies to join (${me ? me.games : 0}/${b.min || 10})</div>`;
+    body += b.top.length ? b.top.map(e => row(e, isMe(e))).join('') : '<div class="lbMsg">No scores yet. Be the first!</div>';
+    if (me && me.rank && !b.top.some(isMe)) body += '<div class="lbSep"></div>' + row(me, true);
+  }
+  // today's daily is done but never posted because no name is set: ask for one right here
+  const g = LS.get('gc:g:' + dateKey(new Date()), null);
+  const ask = !settings.name && g && g.mode === 'daily' && g.phase === 'final' && LS.get('gc:lbsent', '') !== g.key;
+  const typed = $('#hbName') ? $('#hbName').value : '';
+  const askHtml = ask ? `<div class="lbMsg">Add your name to post today's ${g.rounds.reduce((a, r) => a + (r.pts || 0), 0).toLocaleString()} pts</div><div class="lbPost"><input id="hbName" maxlength="24" placeholder="Your name for the leaderboard" autocomplete="off"><button id="hbPost" class="primary">Post</button></div>` : '';
+  el.innerHTML = '<div class="optsTitle">🏆 Leaderboard</div>' + askHtml + '<div class="lbTabs">' + tabs.map(([k, n]) => `<button data-t="${k}" class="${k === boardTab ? 'on' : ''}">${n}</button>`).join('') + '</div>' + body;
+  if (ask) { $('#hbName').value = typed; $('#hbName').onkeydown = e => { if (e.key === 'Enter') $('#hbPost').click(); }; }
+}
+$('#hBoard').onclick = e => {
+  if (e.target.id === 'hbPost') {
+    const v = $('#hbName').value.trim().slice(0, 24);
+    if (!v) { toast('Enter a name'); return; }
+    settings.name = v; saveSettings();
+    const g = LS.get('gc:g:' + dateKey(new Date()), null);
+    renderBoard(); submitBoard(g).then(ok => { if (!ok) toast('Leaderboard unavailable right now'); loadBoard(); });
+    return;
+  }
+  const t = e.target.closest && e.target.closest('button[data-t]');
+  if (t) { boardTab = t.dataset.t; renderBoard(); }
+};
+
 function homeOn() { return $('#home').classList.contains('on'); }
-function showHome() { clearInterval(timerId); Snd.stopMusic(); if (live) leaveRoom(); renderHome(); $('#home').classList.add('on'); $('#home').scrollTop = 0; }
+function showHome() { clearInterval(timerId); edge(0); hideClue(); Snd.stopMusic(); if (live) leaveRoom(); renderHome(); $('#home').classList.add('on'); $('#home').scrollTop = 0; }
 function hideHome() { $('#home').classList.remove('on'); }
 function unlMatches(g) { return g && g.phase !== 'final' && g.pack === settings.pack && g.move === settings.move && g.timer === +settings.timer; }
 function renderHome() {
@@ -752,6 +1107,8 @@ function renderHome() {
   fill('#lTimer', LIVE_TIMERS.map(t => [t, '⏱ ' + timerName(t)]), settings.liveTimer);
   $('#hUnl').textContent = unlMatches(LS.get('gc:g:unl', null)) ? 'Continue Unlimited game' : 'Play Unlimited';
   $('#hStatsRow').innerHTML = statsRow();
+  renderBoard();
+  submitBoard(g).then(loadBoard);
   renderMeters();
   loadShared().then(renderMeters);
 }
@@ -856,9 +1213,9 @@ async function startChallenge(ch) {
 }
 function chalBoard() {
   const rows = mergedScores().map(([n, p]) => ({ n, p, t: p.reduce((a, x) => a + (+x || 0), 0) })).sort((a, b) => b.t - a.t);
-  return `<div style="color:var(--muted);font-size:12px;margin:2px 0 4px">⚔ Challenge leaderboard</div>
-    <div class="rounds">${rows.map((x, i) => `<div><span>${i === 0 ? '🏆' : (i + 1) + '.'} ${esc(x.n)}${x.n === myName() ? ' (you)' : ''}
-      <span style="color:var(--muted);font-size:12px"> ${x.p.map(v => ((+v || 0) / 1000).toFixed(1) + 'k').join(' · ')}</span></span><b>${x.t.toLocaleString()}</b></div>`).join('')}</div>`;
+  return `<div class="sub" style="margin:2px 0 4px">⚔ Challenge leaderboard</div>
+    <div class="rounds">${rows.map((x, i) => `<div${x.n === myName() ? ' class="me"' : ''}><span>${i === 0 ? '🏆' : (i + 1) + '.'} ${esc(x.n)}${x.n === myName() ? ' (you)' : ''}
+      <span style="color:var(--muted);font-size:14px;font-weight:400"> ${x.p.map(v => ((+v || 0) / 1000).toFixed(1) + 'k').join(' · ')}</span></span><b>${x.t.toLocaleString()}</b></div>`).join('')}</div>`;
 }
 function renderBanner() {
   const b = $('#chalBanner');
@@ -934,14 +1291,42 @@ function enterRoom(code) {
   live = { code, round: -1, data: null, errs: 0, skew: 0, busy: false, resultSig: '', finalShown: false };
   pendingRoom = null;
   try { history.replaceState(null, '', location.pathname + '?room=' + code); } catch (e) {}
+  $('#chat').hidden = false; $('#chatPanel').hidden = true; $('#chatList').innerHTML = ''; $('#chatBadge').hidden = true;
   hideMsg(); pollRoom();
   clearInterval(pollId); pollId = setInterval(pollRoom, 2000);
 }
 function leaveRoom() {
-  clearInterval(pollId); pollId = null; live = null;
+  clearInterval(pollId); clearTimeout(live && live.stopId); pollId = null; live = null;
+  $('#chat').hidden = true; $('#chatPanel').hidden = true;
   $('#lobby').classList.remove('on');
   try { history.replaceState(null, '', location.pathname); } catch (e) {}
 }
+// ---------- live room chat ----------
+function drawChat(d) {
+  const msgs = d.chat || [], last = msgs.length ? msgs[msgs.length - 1].ts : 0, sig = msgs.length + ':' + last;
+  if (live.chatSig !== sig) {
+    live.chatSig = sig;
+    const ids = Object.keys(d.players), col = id => { const i = ids.indexOf(id); return i < 0 ? 'var(--muted)' : COLORS[i % COLORS.length]; };
+    const list = $('#chatList'), atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 30;
+    list.innerHTML = msgs.slice(-60).map(m => `<div><b style="color:${col(m.id)}">${esc(m.n)}${m.id === sessId() ? ' (you)' : ''}:</b> ${esc(m.t)}</div>`).join('')
+      || '<div class="empty">No messages yet. Say hi!</div>';
+    if (atBottom || live.chatSeen == null) list.scrollTop = list.scrollHeight;
+  }
+  if (!$('#chatPanel').hidden || live.chatSeen == null) live.chatSeen = last;
+  const unread = msgs.filter(m => m.ts > live.chatSeen && m.id !== sessId()).length;
+  $('#chatBadge').hidden = !unread; $('#chatBadge').textContent = unread > 9 ? '9+' : unread;
+}
+$('#chatBtn').onclick = () => {
+  const p = $('#chatPanel'); p.hidden = !p.hidden;
+  if (!p.hidden) { if (live && live.data) { live.chatSeen = null; drawChat(live.data); } $('#chatList').scrollTop = $('#chatList').scrollHeight; $('#chatIn').focus(); }
+};
+$('#chatForm').onsubmit = async e => {
+  e.preventDefault();
+  const inp = $('#chatIn'), text = inp.value.trim();
+  if (!text || !live || !live.code) return;
+  inp.value = '';
+  try { await api('chat', { text }); pollRoom(); } catch (err) { inp.value = text; apiError(err); }
+};
 const isHost = () => live && live.data && live.data.room.hostId === sessId();
 function roundOver(d) {
   const room = d.room, r = room.round, ids = Object.keys(d.players);
@@ -968,11 +1353,16 @@ async function pollRoom() {
   live.data = d; live.skew = d.now - Date.now();
   const room = d.room;
   if (otherGame(room, room.code)) { clearInterval(pollId); return; }
+  drawChat(d);
   if (room.state === 'lobby') return renderLobby(d);
   $('#lobby').classList.remove('on');
   if (!game || game.mode !== 'live' || game.code !== room.code) setupLiveGame(room);
   syncMine(d);
-  if (room.state === 'final') { clearInterval(pollId); return showLiveFinal(d); }
+  if (room.state === 'final') {
+    // keep checking slowly so the chat still works on the final screen, then stop after 15 minutes
+    if (!live.slow) { live.slow = true; clearInterval(pollId); pollId = setInterval(pollRoom, 5000); live.stopId = setTimeout(() => clearInterval(pollId), 15 * 60000); }
+    return showLiveFinal(d);
+  }
   const r = room.round;
   if (live.round !== r) { live.round = r; live.resultSig = ''; game.idx = r; game.phase = d.guesses[r + ':' + sessId()] ? 'wait' : 'play'; showRound(); }
   if (roundOver(d)) { game.phase = 'result'; showLiveResult(d); }
@@ -990,11 +1380,12 @@ async function postLiveGuess(r) {
   pollRoom();
 }
 function showWaiting(d) {
-  clearInterval(timerId); $('#timer').hidden = true;
+  clearInterval(timerId); hideTimer();
   hudLive(d);
   const r = d.room.round, ids = Object.keys(d.players), done = ids.filter(id => d.guesses[r + ':' + id]).length;
   if (guessMarker) guessMarker.setMap(map);
   $('#guessBtn').disabled = true; $('#guessBtn').textContent = 'Guess locked in ✓';
+  $('#resPanel').classList.remove('big');
   $('#resPanel').innerHTML = `<h2 style="font-size:20px">Guess locked in ✓</h2><div class="dist">Waiting for the others… <b>${done}/${ids.length}</b> guessed</div>
     ${isHost() ? '<div class="btns"><button id="endRoundBtn">End round now</button></div>' : ''}`;
   $('#resPanel').classList.add('on');
@@ -1020,7 +1411,7 @@ function showLiveResult(d) {
   live.resultSig = sig;
   const R = game.rounds[r];
   if (live.revealRound !== r) { live.revealRound = r; const g = d.guesses[r + ':' + sessId()]; revealSound(g ? g.pts || 0 : 0, !!(g && g.lat != null)); }
-  hudLive(d); clearInterval(timerId); $('#timer').hidden = true;
+  hudLive(d); clearInterval(timerId); hideTimer();
   if (guessMarker) guessMarker.setMap(null);
   $('#block').classList.remove('on');
   $('#mapBox').classList.add('result'); $('#mapBox').classList.remove('open');
@@ -1038,32 +1429,35 @@ function showLiveResult(d) {
   map.fitBounds(b, 80);
   rows.sort((a, c) => ((c.g || {}).pts || 0) - ((a.g || {}).pts || 0));
   const last = r >= ROUNDS - 1;
-  $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:1px">Round ${r + 1} of ${ROUNDS} · Room ${esc(room.code)}</div>
+  $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:1px">Round ${r + 1} of ${ROUNDS} · Room ${esc(room.code)}</div>
     <div class="where" style="margin:4px 0 6px">📍 ${esc(R.desc || R.region)} · <a href="${mapsLink(R)}" target="_blank">open in Google Maps</a></div>
-    <div class="rounds">${rows.map(x => `<div><span><span style="color:${x.color}">●</span> ${esc(x.name)}${x.me ? ' (you)' : ''}</span><span>${x.g && x.g.km != null ? fmtDist(x.g.km) : 'no guess'} · <b>${((x.g || {}).pts || 0).toLocaleString()}</b></span></div>`).join('')}</div>
-    <div style="color:var(--muted);font-size:12px;margin-bottom:2px">Total after round ${r + 1}</div>
-    <div class="rounds">${standings(d, r).map((x, i) => `<div><span>${i + 1}. ${esc(x.name)}${x.me ? ' (you)' : ''}</span><b>${x.tot.toLocaleString()}</b></div>`).join('')}</div>
+    <div class="sub">This round</div>
+    <div class="rounds">${rows.map(x => `<div${x.me ? ' class="me"' : ''}><span><span style="color:${x.color}">●</span> ${esc(x.name)}${x.me ? ' (you)' : ''}</span><span>${x.g && x.g.km != null ? fmtDist(x.g.km) : 'no guess'} · <b>${((x.g || {}).pts || 0).toLocaleString()}</b></span></div>`).join('')}</div>
+    <div class="sub">Total after round ${r + 1}</div>
+    <div class="rounds">${standings(d, r).map((x, i) => `<div${x.me ? ' class="me"' : ''}><span>${i + 1}. ${esc(x.name)}${x.me ? ' (you)' : ''}</span><b>${x.tot.toLocaleString()}</b></div>`).join('')}</div>
     <div class="btns">${isHost() ? `<button class="primary" id="liveNext">${last ? 'Show final results' : 'Next round →'}</button>` : '<span class="help">Waiting for the host to continue…</span>'}</div>`;
-  $('#resPanel').classList.add('on');
+  $('#resPanel').classList.add('on', 'big');
+  showClue(R);
   if ($('#liveNext')) $('#liveNext').onclick = () => { $('#liveNext').disabled = true; api('next').then(pollRoom).catch(apiError); };
 }
 function showLiveFinal(d) {
   if (live.finalShown) return;
   live.finalShown = true;
   game.idx = ROUNDS - 1; game.phase = 'final'; hud(); $('#hMode').innerHTML = `Room <b>${esc(d.room.code)}</b> · final`;
-  clearInterval(timerId); $('#timer').hidden = true;
+  clearInterval(timerId); hideTimer();
   if (guessMarker) guessMarker.setMap(null);
   $('#block').classList.remove('on');
   $('#mapBox').classList.add('result');
   clearResultLayers();
   const b = new G.LatLngBounds(); game.rounds.forEach((r, i) => drawRoundOnMap(r, i, b)); map.fitBounds(b, 60);
   const st = standings(d, ROUNDS - 1);
-  $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:1px">Final results · Room ${esc(d.room.code)}</div>
+  hideClue();
+  $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:1px">Final results · Room ${esc(d.room.code)}</div>
     <h2>🏆 ${esc(st[0] ? st[0].name : '')} wins!</h2>
-    <div class="rounds">${st.map((x, i) => `<div><span>${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.'} <span style="color:${x.color}">●</span> ${esc(x.name)}${x.me ? ' (you)' : ''}
-      <span style="color:var(--muted);font-size:12px"> ${x.per.map(v => (v / 1000).toFixed(1) + 'k').join(' · ')}</span></span><b>${x.tot.toLocaleString()}</b></div>`).join('')}</div>
+    <div class="rounds">${st.map((x, i) => `<div${x.me ? ' class="me"' : ''}><span>${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.'} <span style="color:${x.color}">●</span> ${esc(x.name)}${x.me ? ' (you)' : ''}
+      <span style="color:var(--muted);font-size:14px;font-weight:400"> ${x.per.map(v => (v / 1000).toFixed(1) + 'k').join(' · ')}</span></span><b>${x.tot.toLocaleString()}</b></div>`).join('')}</div>
     <div class="btns"><button class="primary" id="liveCopy">Copy results</button><button id="liveHome">⌂ Back to home</button></div>`;
-  $('#resPanel').classList.add('on');
+  $('#resPanel').classList.add('on', 'big');
   $('#liveCopy').onclick = () => copy(`Geo Clue live room ${d.room.code}\n` + st.map((x, i) => `${i + 1}. ${x.name} — ${x.tot.toLocaleString()}`).join('\n'));
   $('#liveHome').onclick = showHome;
 }
@@ -1094,6 +1488,7 @@ function renderLobby(d) {
   if ($('#lbMove')) { $('#lbMove').onchange = pushSettings; $('#lbTimer').onchange = pushSettings; }
   $('#lbLeave').onclick = () => { leaveRoom(); showHome(); };
 }
+$('#clueX').onclick = () => { clearTimeout(clueTimer); $('#clueCard').classList.remove('on'); };
 $('#hCreate').onclick = needKey(createRoom);
 $('#hJoin').onclick = needKey(() => joinRoom($('#hCode').value));
 $('#hCode').onkeydown = e => { if (e.key === 'Enter') $('#hJoin').click(); };
