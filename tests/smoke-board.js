@@ -78,8 +78,17 @@ async function serverTests() {
   r = await submit('bad pid!', 'C', today, 1000); check('invalid pid chars -> 400', r.status === 400, r);
   r = await submit('playerddd1', 'x'.repeat(500), today, 500); check('500-char name accepted', r.status === 200, r);
   r = await get('playerddd1'); check('name stored as first 24 chars', r.j.week.me && r.j.week.me.name === 'x'.repeat(24), r.j.week.me && r.j.week.me.name.length);
-  r = await submit('playereee1', '  Eve  ', yest, 700); check('yesterday accepted', r.status === 200 && r.j.added === true, r);
-  r = await get('playereee1'); check('name trimmed', r.j.week.me && r.j.week.me.name === 'Eve', r.j.week.me);
+  r = await submit('playereee1', 'Eve', yest, 700); check('yesterday accepted', r.status === 200 && r.j.added === true, r);
+  r = await submit('playerfff1', '  Fay  ', today, 600); check('trim player submit ok', r.status === 200 && r.j.added === true, r);
+  r = await get('playerfff1'); check('name trimmed', r.j.week.me && r.j.week.me.name === 'Fay', r.j.week.me);
+
+  console.log('--- Monday clock: Sunday submit lands in previous week ---');
+  fakeNow('2026-03-02'); // a Monday (UTC)
+  r = await submit('mondayplr1', 'Moe', '2026-03-01', 800); check('Sunday submit on Monday accepted', r.status === 200 && r.j.added === true, r);
+  r = await get('mondayplr1'); realNow();
+  check('week.me null (Sunday belongs to previous week)', r.j.week.me === null, r.j.week.me);
+  check('month.me records it', r.j.month.me && r.j.month.me.score === 800, r.j.month.me);
+  check('all.me counts 1 game', r.j.all.me && r.j.all.me.games === 1, r.j.all.me);
 
   console.log('--- 12 players, top 10 + me ---');
   for (let i = 1; i <= 12; i++) {
