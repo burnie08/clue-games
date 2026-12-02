@@ -148,6 +148,7 @@ nav button.on{background:var(--accent);color:#1a1300}
 .lbRow .lbScore{flex:none}.lbRow small{color:var(--muted);font-weight:400}
 .badge{flex:none;vertical-align:middle}.badge .f{fill:#99D9D9;stroke:none}.rankTag{display:inline-flex;align-items:center;gap:3px}.rtStars{font-size:11px}
 .rankCard{display:flex;align-items:center;gap:12px;background:var(--panel);border-radius:12px;padding:10px 14px;margin-bottom:12px}
+.rcHow{display:inline-block;margin-top:4px;font-size:12px;color:var(--accent)}
 .rcName{font-weight:700;font-size:17px}.rcNext,.rcStars{font-size:13px;color:var(--muted);margin-top:2px}.rcStars{color:var(--text)}
 .dots{display:inline-flex;gap:4px;align-items:center;margin:4px 0}.dot{width:9px;height:9px;border-radius:50%;background:#2a3040;display:inline-block}.dot.on{background:#99D9D9}.climb{width:14px;height:3px;border-radius:2px;background:#E9072B;display:inline-block}
 .blink{animation:blink 2.5s ease-in-out infinite}.flipIn{animation:flipIn .6s ease-out}
@@ -979,7 +980,19 @@ function openHelp() {
   <p><b>Daily</b>: same 5 world locations for everyone each day, moving allowed, no timer.<br><b>Unlimited</b>: pick a map, movement rule and timer in ⚙.</p>
   <p><b>Moving</b> = walk around · <b>No move</b> = look around only · <b>NMPZ</b> = no moving, panning or zooming.</p>
   <p><b>⚔ Challenge links</b>: finish any game and send the link. Friends play the same 5 locations whenever they like and see the leaderboard.<br><b>🎮 Live rooms</b>: create a room, share the 4-letter code, and everyone plays the same rounds at the same time with a scoreboard after each round. Up to 10 players.</p>
-  <p>Hover the mini-map to make it bigger (tap 🗺 on phones). Press Space/Enter to guess or go to the next round. ⟲ Start returns to where you began.</p></div>`);
+  <p>Hover the mini-map to make it bigger (tap 🗺 on phones). Press Space/Enter to guess or go to the next round. ⟲ Start returns to where you began.</p>
+  ${ranksHelpHtml()}</div>`);
+}
+function ranksHelpHtml() {
+  const rows = LADDER.map((r, i) => `<tr><td>${badgeSvg(i, 28)}</td><td>${r.name}</td><td style="text-align:right">${r.start}</td></tr>`).join('');
+  return `<h3 id="ranksHelp" style="margin:18px 0 6px">Live room ranks</h3>
+  <p>Only <b>Geo Clue live rooms</b> count, and only when <b>4 or more</b> players guess. Daily, Unlimited and challenge links don't count.</p>
+  <p>Points for each game: <b>+3</b> for the winner · <b>+1</b> for the rest of the top half · <b>0</b> for the middle · <b>−1</b> for the bottom quarter. Ties share the better place.</p>
+  <p>You never drop below the start of your rank.</p>
+  <table style="width:100%;border-collapse:collapse"><tr style="color:var(--muted);text-align:left"><th></th><th>Rank</th><th style="text-align:right">Points to reach</th></tr>${rows}</table>
+  <p>Globetrotter has a final 30-point climb to Satellite (starts at 129 points).</p>
+  <p>⭐ = a live-game win. 5 stars show as 🏆. 👑 = winner of the most recent counted game. The waiting room marks the host with "host".</p>
+  <p><b>Awards</b> (every live game, any size):<br>🎯 <b>Sharpshooter</b>: the closest guess<br>⚡ <b>Quick Draw</b>: the fastest average guess<br>🧭 <b>Lost Tourist</b>: the farthest miss<br>📈 <b>Comeback Kid</b>: climbed the most places (2 or more)<br>💯 <b>Perfect</b>: a 5,000-point round</p>`;
 }
 function openModal(h) { $('#mbody').innerHTML = h; $('#modal').hidden = false; }
 function closeModal() { $('#modal').hidden = true; if (homeOn()) renderHome(); }
@@ -1191,7 +1204,13 @@ function renderRankCard(mine) {
   mine = mine || {};
   const pts = Math.max(0, +mine.pts || 0), r = rankOf(pts), stars = Math.max(0, +mine.stars || 0);
   const next = r.toNext === null ? '' : `<div class="rcNext">${r.toNext} pts to ${r.step >= 3 ? 'Satellite' : 'next step'}</div>`;
-  el.innerHTML = `<div class="rankCard">${badgeSvg(r.i, 64)}<div class="rcBody"><div class="rcName">${r.name}${mine.crown ? ' 👑' : ''}</div>${stepDots(r)}${next}${stars ? `<div class="rcStars">${starsText(stars)}</div>` : ''}</div></div>`;
+  el.innerHTML = `<div class="rankCard">${badgeSvg(r.i, 64)}<div class="rcBody"><div class="rcName">${r.name}${mine.crown ? ' 👑' : ''}</div>${stepDots(r)}${next}${stars ? `<div class="rcStars">${starsText(stars)}</div>` : ''}<a href="#" class="rcHow">How ranks work</a></div></div>`;
+  const a = el.querySelector('.rcHow');
+  if (a) a.onclick = e => {
+    e.preventDefault(); openHelp();
+    const t = document.getElementById('ranksHelp');
+    if (t && typeof t.scrollIntoView === 'function') t.scrollIntoView();
+  };
 }
 
 function homeOn() { return $('#home').classList.contains('on'); }
@@ -1606,6 +1625,7 @@ function showLiveResult(d) {
 function showLiveFinal(d) {
   if (live.finalShown) return;
   live.finalShown = true;
+  if (d.room.ranked && d.room.ranked.res) liveAt = 0; // ranks just changed: the next home visit reloads the Live board
   game.idx = ROUNDS - 1; game.phase = 'final'; hud(); $('#hMode').innerHTML = `Room <b>${esc(d.room.code)}</b> · final`;
   clearInterval(timerId); hideTimer();
   if (guessMarker) guessMarker.setMap(null);

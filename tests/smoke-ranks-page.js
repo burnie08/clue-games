@@ -52,10 +52,34 @@ function browser() {
   T.renderRankCard({ pts: 170, stars: 0, crown: false });
   check('Satellite: no "pts to" line', /Satellite/.test(card()) && !/pts to/.test(card()), card());
   check('no page errors', b.errors.length === 0, b.errors);
+  helpSection(b);
   await liveSection();
   await boardSection();
   console.log(fails ? `\n${fails} FAILED` : '\nAll passed'); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error('ERR', e); process.exit(1); });
+
+// ===================== ranks help section (Task 7b) =====================
+function helpSection(b) {
+  const { w, d } = b; const T = w.__t;
+  console.log('--- ranks help ---');
+  T.renderRankCard({ pts: 5, stars: 0, crown: false });
+  const link = d.querySelector('#hRank .rcHow');
+  check('rank card has a "How ranks work" link', !!link && /How ranks work/.test(link.textContent));
+  if (link) link.click();
+  const mb = d.querySelector('#mbody'), txt = mb.textContent.replace(/\s+/g, ' ');
+  check('link opens the help modal', !d.querySelector('#modal').hidden && /Live room ranks/.test(txt));
+  check('help has 10 rank badges (svg)', (mb.innerHTML.match(/<svg/g) || []).length === 10, (mb.innerHTML.match(/<svg/g) || []).length);
+  check('help lists all 10 rank names', lib.LADDER.every(r => txt.includes(r.name)), txt.slice(0, 100));
+  check('help has points to reach (e.g. 159, 108)', txt.includes('159') && txt.includes('108'));
+  check('help says "4 or more" and "+3"', txt.includes('4 or more') && txt.includes('+3'));
+  check('help covers the Globetrotter climb, stars, 🏆, 👑, host, all 5 awards', /129/.test(txt) && /Satellite/.test(txt) && txt.includes('🏆') && txt.includes('👑') && /host/.test(txt) &&
+    ['Sharpshooter', 'Quick Draw', 'Lost Tourist', 'Comeback Kid', 'Perfect'].every(a => txt.includes(a)));
+  check('help has a #ranksHelp section and no NaN/undefined', !!mb.querySelector('#ranksHelp') && !/NaN|undefined/.test(txt));
+  w.eval('closeModal')();
+  w.eval('openHelp')();
+  check('plain ? help also includes the section', /Live room ranks/.test(d.querySelector('#mbody').textContent));
+  check('help: no page errors', b.errors.length === 0, b.errors);
+}
 
 // ===================== live room: badges, rank change, awards (Task 6) =====================
 // fake Upstash (pipeline REST) with the rank commands, same as smoke-ranks-room.js
@@ -114,6 +138,7 @@ function liveBrowser(name, pidv) {
   w.fetch = async (u, o) => {
     if (String(u).includes('api/room')) { const { status, j } = await callApi(JSON.parse(o.body)); return { ok: status < 300, status, json: async () => j }; }
     if (String(u).includes('api/config')) return { ok: true, status: 200, json: async () => ({ googleMapsKey: '' }) };
+    if (String(u).includes('api/board') && String(u).includes('live=1')) { w.__liveCalls = (w.__liveCalls || 0) + 1; const e = { top: [], me: null }; return { ok: true, status: 200, json: async () => ({ week: e, month: e, all: e, mine: { pts: 40, stars: 1, crown: false } }) }; }
     return { ok: false, status: 503, json: async () => ({ error: 'nodb' }) };
   };
   w.eval(fs.readFileSync(path.join(ROOT, 'data/world.js'), 'utf8'));
@@ -195,6 +220,9 @@ async function liveSection() {
   check('Awards block on the final screen', /Awards/.test(panel) && /🎯 Sharpshooter · Dee/.test(panel) && /🧭 Lost Tourist · Dee/.test(panel) && /💯 Perfect · Dee/.test(panel), panel.slice(panel.indexOf('Awards')));
   A.d.querySelector('#liveCopy').click(); await sleep(20);
   check('Copy results includes award lines', /🎯 Sharpshooter · Dee/.test(A.w.__copied || '') && /⚡ Quick Draw · Cat · avg 0\.8 s/.test(A.w.__copied || ''), A.w.__copied);
+  const before = A.w.__liveCalls || 0;
+  A.d.querySelector('#liveHome').click(); await sleep(150);
+  check('after a ranked final, home refetches Live (?live=1) so the card is fresh', (A.w.__liveCalls || 0) === before + 1, [before, A.w.__liveCalls]);
 
   console.log('--- awards edge cases ---');
   const L = A.w.__t.liveAwards;
