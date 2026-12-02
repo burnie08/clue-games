@@ -23,6 +23,8 @@ function run(c) {
     case 'ZSCORE': { const z = db.get(k) || {}; return a[0] in z ? String(z[a[0]]) : null; }
     case 'ZREVRANK': { const i = zsorted(k).findIndex(e => e[0] === a[0]); return i < 0 ? null : i; }
     case 'ZREVRANGE': { const s = zsorted(k).slice(+a[0], +a[1] + 1); return String(a[2]).toUpperCase() === 'WITHSCORES' ? s.flatMap(e => [e[0], String(e[1])]) : s.map(e => e[0]); }
+    case 'ZMSCORE': { const z = db.get(k) || {}; return a.map(m => m in z ? String(z[m]) : null); }
+    case 'GET': { const v = db.get(k); return typeof v === 'string' ? v : null; }
     case 'EXPIRE': return 1;
     default: throw new Error('cmd ' + op);
   }
@@ -133,7 +135,7 @@ async function serverTests() {
 
   console.log('--- command count per GET ---');
   const before = cmds; await get('tenplayer1'); const used = cmds - before;
-  check('GET uses <= 15 Redis commands', used <= 15, used);
+  check('GET uses <= 16 Redis commands (incl. 3 badge lookups)', used <= 16, used);
 
   console.log('--- failed increment frees the day slot ---');
   r = await submit('retryplr01', 'Rex', today, 1234); failZincr = 1;
@@ -142,6 +144,49 @@ async function serverTests() {
   failZincr = 0;
   r = await submit('retryplr02', 'Ray', today, 1000); check('retry same pid/date -> added:true', r.status === 200 && r.j.added === true, r);
   r = await get('retryplr02'); check('totals correct after retry (week 1000, 1 game)', r.j.week.me && r.j.week.me.score === 1000 && r.j.all.me.games === 1, r.j.week.me);
+
+  console.log('--- live board ---');
+  const { weekScore } = require(path.join(ROOT, 'lib', 'ranks.js'));
+  const live = (pid, d) => call('GET', { pid, d, live: '1' });
+  const rkKeys = ['gc:rk:pts', 'gc:rk:stars', 'gc:rk:names', 'gc:rk:crown'];
+  const wK = 'gc:rk:w:' + board.weekKey(today), mK = 'gc:rk:m:' + today.slice(0, 7);
+  [...rkKeys, wK, mK].forEach(k => db.delete(k));
+  r = await live('rkaaaaaaa1', today);
+  check('live empty: status 200, empty tops', r.status === 200 && r.j.week.top.length === 0 && r.j.month.top.length === 0 && r.j.all.top.length === 0, r.j);
+  check('live empty: me null everywhere', r.j.week.me === null && r.j.month.me === null && r.j.all.me === null, r.j);
+  check('live empty: mine zeros', r.j.mine && r.j.mine.pts === 0 && r.j.mine.stars === 0 && r.j.mine.crown === false, r.j.mine);
+  check('live empty: keys present', /^\d{4}-\d{2}-\d{2}$/.test(r.j.week.key) && /^\d{4}-\d{2}$/.test(r.j.month.key), [r.j.week.key, r.j.month.key]);
+  r = await call('GET', { live: '1', d: today });
+  check('live without pid: mine zeros, no crash', r.status === 200 && r.j.mine.pts === 0 && r.j.mine.stars === 0 && r.j.mine.crown === false, r.j.mine);
+
+  const RA = 'rkaaaaaaa1', RB = 'rkbbbbbbb1', RC = 'rkccccccc1';
+  db.set('gc:rk:pts', { [RA]: 34, [RB]: 27, [RC]: 12 });
+  db.set('gc:rk:stars', { [RA]: '3', [RB]: '2', [RC]: '1' });
+  db.set('gc:rk:names', { [RA]: 'Ann', [RB]: 'Ben', [RC]: 'Cat' });
+  db.set('gc:rk:crown', JSON.stringify({ pids: [RA], names: ['Ann'], at: 1 }));
+  db.set(wK, { [RA]: weekScore(2, 5), [RB]: weekScore(2, 7), [RC]: weekScore(0, -1) });
+  db.set(mK, { [RA]: weekScore(2, 5), [RB]: weekScore(2, 7), [RC]: weekScore(0, -1) });
+  r = await live(RC, today);
+  const lw = r.j.week.top;
+  check('week order B, A, C', lw.map(e => e.name).join(',') === 'Ben,Ann,Cat', lw);
+  check('week top[1] wins 2, pts 5, ranks 1..3', lw[1].wins === 2 && lw[1].pts === 5 && lw.every((e, i) => e.rank === i + 1), lw);
+  check('week C negative pts: wins 0, pts -1', lw[2].wins === 0 && lw[2].pts === -1, lw[2]);
+  check('week entries carry rp/stars/crown', lw[1].rp === 34 && lw[1].stars === 3 && lw[1].crown === true && lw[0].crown === false, lw);
+  check('month matches week order', r.j.month.top.map(e => e.name).join(',') === 'Ben,Ann,Cat', r.j.month.top);
+  const la = r.j.all.top;
+  check('all-time order A, B, C', la.map(e => e.name).join(',') === 'Ann,Ben,Cat', la);
+  check('all-time top[0] score=rp=34, crown true, stars 3', la[0].score === 34 && la[0].rp === 34 && la[0].crown === true && la[0].stars === 3 && la[0].rank === 1, la[0]);
+  check('me for C present on week/month/all', r.j.week.me && r.j.week.me.name === 'Cat' && r.j.week.me.rank === 3 && r.j.week.me.pts === -1 && r.j.month.me && r.j.all.me && r.j.all.me.rank === 3 && r.j.all.me.rp === 12, [r.j.week.me, r.j.month.me, r.j.all.me]);
+  check('mine = C: 12 pts, 1 star, no crown', r.j.mine.pts === 12 && r.j.mine.stars === 1 && r.j.mine.crown === false, r.j.mine);
+  r = await live(RA, today);
+  check('mine = A has crown', r.j.mine.pts === 34 && r.j.mine.stars === 3 && r.j.mine.crown === true, r.j.mine);
+  r = await live('rknobodyx1', today);
+  check('unknown pid: me null, mine zeros', r.j.week.me === null && r.j.all.me === null && r.j.mine.pts === 0 && r.j.mine.crown === false, r.j.mine);
+  { const b4 = cmds; await live(RC, today); const u = cmds - b4; check('live GET uses <= 13 Redis commands', u <= 13, u); }
+  db.set('gc:rk:pts', { ...db.get('gc:rk:pts'), playeraaa1: 6 }); db.get('gc:rk:stars').playeraaa1 = '1';
+  r = await get('playeraaa1', today);
+  check('daily GET entry has rp/stars/crown', r.j.week.top[0].rp === 6 && r.j.week.top[0].stars === 1 && r.j.week.top[0].crown === false && r.j.week.me.rp === 6, [r.j.week.top[0], r.j.week.me]);
+  check('daily GET entry without rank points: 0/0/false', r.j.week.top[1].rp === 0 && r.j.week.top[1].stars === 0 && r.j.week.top[1].crown === false, r.j.week.top[1]);
 
   console.log('--- no db ---');
   const keep = process.env.KV_REST_API_URL;
