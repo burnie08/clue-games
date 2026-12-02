@@ -1516,8 +1516,10 @@ function liveAwards(d) {
     const max = Math.max(...placed.map(x => x.km));
     add('🧭', 'Lost Tourist', placed.filter(x => x.km === max).map(x => x.id), `${fmtDist(max)} off`);
   }
-  const s0 = standings(d, 0).map(x => x.id), s4 = standings(d, ROUNDS - 1).map(x => x.id);
-  const up = {}; ids.forEach(id => { up[id] = s0.indexOf(id) - s4.indexOf(id); });
+  // place = 1 + players with a strictly higher total, so ties share the better place
+  const placeIn = st => { const o = {}; st.forEach(x => { o[x.id] = 1 + st.filter(y => y.tot > x.tot).length; }); return o; };
+  const p0 = placeIn(standings(d, 0)), p4 = placeIn(standings(d, ROUNDS - 1));
+  const up = {}; ids.forEach(id => { up[id] = p0[id] - p4[id]; });
   const most = ids.length ? Math.max(...ids.map(id => up[id])) : 0;
   if (most >= 2) add('📈', 'Comeback Kid', ids.filter(id => up[id] === most), `up ${most} places`);
   const perf = {};
@@ -1588,7 +1590,7 @@ function showLiveFinal(d) {
   const rankCell = id => {
     const x = entry(id); if (!x) return '';
     const ch = Math.round((+x.e.after || 0) - (+x.e.before || 0));   // after the floor, not the raw delta
-    return ` ${rankTag({ rp: x.e.after, crown: crownPids.includes(x.p) })} <span class="rkCh">${ch > 0 ? '+' + ch : ch < 0 ? '−' + -ch : '0'}</span>${x.e.win ? ' +⭐' : ''}`;
+    return ` ${rankTag({ rp: x.e.after, stars: x.e.stars, crown: crownPids.includes(x.p) })} <span class="rkCh">${ch > 0 ? '+' + ch : ch < 0 ? '−' + -ch : '0'}</span>${x.e.win ? ' +⭐' : ''}`;
   };
   const mine = entry(sessId());
   let rankHtml = '';

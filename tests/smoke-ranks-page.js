@@ -207,6 +207,27 @@ async function liveSection() {
     check('ties list everyone', a3.length === 4 && a3.every(x => x.names.join() === 'P,Q'), a3);
   }
 
+  console.log('--- awards + room tags escape names ---');
+  if (L) {
+    const nasty = 'a&b"<x>';
+    const a4 = L({ room: { rounds: [{ desc: 'X' }] }, players: { s1: { name: nasty } }, guesses: { '0:s1': { pts: 5000, km: 0, lat: 1, lng: 1, t: 1000 } } });
+    const html = A.w.eval('(a => a.map(x => esc(x.icon + " " + x.title + " · " + x.names.join(", ") + " · " + x.detail)).join(""))')(a4);
+    check('award line with a&b"<x> is escaped', html.includes('a&amp;b&quot;&lt;x&gt;') && !html.includes(nasty), html.slice(0, 80));
+    const tag = A.w.eval('roomTag')({ players: { s1: { name: nasty, pid: PIDS.A } }, ranks: { [PIDS.A]: { pts: 3, stars: 2 } }, crown: { pids: [PIDS.A] } }, 's1');
+    check('roomTag carries no player text (badge + crown + stars only)', !tag.includes('a&b') && tag.includes('<svg') && tag.includes('👑') && tag.includes('⭐⭐'), tag.slice(0, 60));
+  }
+
+  console.log('--- live room: tie in round 1, winner joined last, −1 above floor ---');
+  db.set('gc:rk:pts', Object.assign(db.get('gc:rk:pts') || {}, { [PIDS.D]: 10 }));   // Dee is 1 above Backpacker's floor (9)
+  const tie = await playRoom([['Dee', PIDS.D, [1, 3, 40, 3, 3]], ['Cat', PIDS.C, [1, 1.5, 1.5, 1.5, 1.5]], ['Bob', PIDS.B, [1, 1, 1, 1, 1]], ['Ann', PIDS.A, [1, 0.01, 0.01, 0.01, 0.01]]],
+    code => { const g = db.get('gc:room:' + code + ':g'); for (const f of Object.keys(g)) if (f.startsWith('0:')) { const o = JSON.parse(g[f]); o.pts = 0; g[f] = JSON.stringify(o); } });
+  const T0 = tie.bs[0], awT = T0.w.__t.liveAwards(T0.w.__t.live().data);
+  check('everyone tied after round 1: no Comeback Kid', !awT.some(x => x.title === 'Comeback Kid'), awT.map(x => x.title + ':' + x.names + ':' + x.detail));
+  const deeRow = rowOf(T0, 'Dee'), annRow = rowOf(T0, 'Ann');
+  check('Dee above her floor shows −1 (U+2212)', !!deeRow && ch(deeRow) === '−1', deeRow && deeRow.textContent);
+  check('final row keeps stars: Ann shows ⭐⭐ (2 wins) in her tag', !!annRow && /⭐⭐/.test(annRow.querySelector('.rankTag').textContent), annRow && annRow.textContent);
+  check('tie room: no page errors', tie.bs.every(b => b.errors.length === 0), tie.bs.map(b => b.errors));
+
   console.log('--- live room: 3 players ---');
   db.set('gc:rk:crown', JSON.stringify({ pids: [PIDS.E], names: ['Eve'], at: 1 }));   // the host holds the crown
   const r3 = await playRoom([['Eve', PIDS.E, [1, 1, 1, 1, 1]], ['Fay', PIDS.F, [2, 2, 2, 2, 2]], ['<i>Gus</i>', PIDS.G, [3, 3, 3, 3, 3]]]);
