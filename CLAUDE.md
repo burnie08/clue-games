@@ -25,7 +25,8 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 | `api/room.js` | Vercel function: live rooms for all three Street View games (`settings.game` = `geo` / `ntt` / `hh` says which page a room belongs to), stored in Upstash Redis |
 | `api/tmdb.js` | Vercel function: passes Reel Clue's TMDB lookups through using `TMDB_KEY`, so players need no key and the key stays hidden. Only allows configuration, discover/search movie and movie/ID |
 | `api/usage.js` | Vercel function: shared monthly Street View counter for all players (Redis key `gc:usage:YYYY-MM`, UTC month) |
-| `api/board.js` | Vercel function: Geo Clue daily leaderboard (week / month / all-time average), stored in Upstash Redis |
+| `api/board.js` | Vercel function: Geo Clue daily leaderboard (week / month / all-time average), plus the Live board (`?live=1`) from the `gc:rk:*` keys. Stored in Upstash Redis |
+| `lib/ranks.js` | Pure rank math (ladder, placing points, floor, week/month scores, date keys) shared by `api/room.js` and `api/board.js`. The page keeps its own copy of the ladder; `test-ranks.js` checks the two match |
 | `tests/` | Smoke tests that run the games in a fake browser with fake APIs (see Testing) |
 
 ## How it's built
@@ -75,8 +76,21 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 ## Geo Clue multiplayer
 - **Challenge links**: `geo-clue.html?c=<base64url JSON>`. Format v1: `{v:1, p:pack, m:move, t:timer, r:[[panoId, heading, region]×5], s:[[name, [pts×5]], …]}`. Locations are re-read from Street View metadata by pano ID.
 - **Live rooms**: `geo-clue.html?room=CODE`. `/api/room` actions: `create`, `join`, `get`, `start`, `guess`, `next`, `endround`, `settings`, `chat`. Host-only: start/next/endround/settings. `join` takes the page's `game`; if the room is for another game it answers `{ok:false, game}` without adding the player, and the page redirects there (no ghost players). Rooms expire after 6h, max 10 players. Each browser *tab* is one player (`sessionStorage` id).
-- Redis keys: `gc:room:CODE` (room JSON), `gc:room:CODE:p` (players hash), `gc:room:CODE:g` (guesses hash, field `round:playerId`), `gc:room:CODE:c` (chat hash, field `time:playerId`, max 200 per room, 1 message/second per player).
+- Redis keys: `gc:room:CODE` (room JSON), `gc:room:CODE:p` (players hash), `gc:room:CODE:g` (guesses hash, field `round:playerId`), `gc:room:CODE:c` (chat hash, field `time:playerId`, max 200 per room, 1 message/second per player), `gc:room:CODE:r` (one-time award lock, see ranks), `gc:room:CODE:h` (host check-in time), `gc:rk:*` (rank keys, see ranks).
 - **Chat** (Geo Clue only for now): 💬 button bottom-left in lobby, game and final screen. `get` returns `chat` sorted by time. After the game ends the page keeps checking every 5s for 15 min so chat still works.
+
+## Geo Clue live room ranks
+- **What counts**: Geo Clue live rooms only (`settings.game === 'geo'`), reached the final screen, and **4+ different devices** (`pid`) made at least one guess (`MIN_PLAYERS`). Each device counts once (its best total if two tabs). Old games from before this shipped don't count.
+- **Points** by final place (ties share the better place): winner +3, rest of top half +1, middle 0, bottom quarter −1. **Floor**: points never drop below the start of your current rank.
+- **Ladder** (`lib/ranks.js`, 3 steps per rank): Tourist 0 · Backpacker 9 · Hiker 18 · Wayfinder 30 · Navigator 42 · Cartographer 57 · Explorer 72 · Pathfinder 90 · Globetrotter 108 (final climb 129→159 still Globetrotter) · Satellite 159 (no steps).
+- **Stars**: one per counted win (ties each get one). Shown as one 🏆 per 5 stars, then ⭐.
+- **Crown** 👑: office-wide, on whoever won the last counted game (`gc:rk:crown`). "👑 = office crown" only; the lobby host is marked with the text "· host".
+- **Awards** on the final screen (not saved): 🎯 Sharpshooter, ⚡ Quick Draw, 🧭 Lost Tourist, 📈 Comeback Kid (2+ places climbed), 💯 Perfect. Guesses store `t` (ms into the round) for Quick Draw.
+- **Server awards once**: `/api/room` `next` that reaches `final` takes a lock `gc:room:CODE:r` (`SET NX`, placeholder "1" for 30 s, then the ranked JSON). Points, stars and crown are written once; `room.ranked` holds each player's result.
+- **Host hand-off**: host's polls stamp `gc:room:CODE:h` at most every 10 s. If another player's `get` finds the host silent for 30 s, the next active player (lobby: anyone joined; in play: guessed this or last round) becomes host. Players store `pid` on join.
+- **Redis keys** `gc:rk:*`: `pts` zset pid→points, `stars` hash pid→wins, `names` hash pid→name, `crown` string JSON `{pids,names,at}`, `w:MONDAY` / `m:YYYY-MM` zsets pid→wins×10000 + period points (expire 70 / 400 days like the daily board).
+- **Live board**: `/api/board?live=1` lists week / month / all-time (Daily | Live switch; choice in `gc:lbkind`). Week/month: most wins, then period points. All-time: rank points.
+- **Cost**: `get` on a geo room with pids adds ~3 commands per poll; host check-in is 1 write per 10 s; Live board GET ~13 commands, cached 60 s on the page.
 
 ## Name That Team / Hometown Heroes multiplayer
 - Same live-room API as Geo Clue. New room fields: `settings.game` (`'geo'|'ntt'|'hh'`), `settings.hard`, `rounds[i].ans` (the right answer), and guess `pick` (the chosen team). A page redirects a room or challenge that belongs to another game.
@@ -95,7 +109,10 @@ node smoke-ntt.js           # Name That Team solo
 node smoke-ntt-multi.js     # Name That Team challenge + live room
 node smoke-hh.js            # Hometown Heroes
 node smoke-chat.js          # Geo Clue live room chat
-node smoke-board.js         # Geo Clue leaderboard: api/board.js + home board / posting in the page
+node smoke-board.js         # Geo Clue leaderboard: api/board.js + home board / posting in the page. Known pre-existing crash in the page section (playDaily)
+node test-ranks.js          # lib/ranks.js math + page copy of the ladder
+node smoke-ranks-room.js    # live room ranks: counting, ties, floor, double next, two tabs, host hand-off, Live board
+node smoke-ranks-page.js    # ranks on the page: badges, Your rank card, Daily | Live board, awards, help
 ```
 These print what happened at each step. Read the output and check it makes sense. They fake TMDB/iTunes/Google/Redis, so they test the game logic, not the real services. After changing a game, also run a quick syntax check of its script.
 
