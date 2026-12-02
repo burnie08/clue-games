@@ -186,7 +186,10 @@ module.exports = async (req, res) => {
       if (room.state === 'final') return res.status(200).json({ ok: true });
       if (room.round >= ROUNDS - 1) {
         room.state = 'final';
-        if (!(await awardGame(room, data))) return res.status(200).json({ ok: true });   // another request already finished it
+        let first = true;
+        // a database hiccup while awarding must not leave the room stuck before the final screen
+        try { first = await awardGame(room, data); } catch (e) { room.ranked = { skip: 'error', n: 0 }; }
+        if (!first) return res.status(200).json({ ok: true });   // another request already finished it
       } else Object.assign(room, { round: room.round + 1, startedAt: Date.now() });
     } else if (action === 'endround') {
       room.forceEnd = room.round;

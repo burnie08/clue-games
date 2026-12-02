@@ -201,6 +201,20 @@ const starsOf = pid => { const h = db.get('gc:rk:stars') || {}; return pid in h 
   r = await callApi({ action: 'get', code: c, id: 'sessA' });
   check('ntt get ok, no rk keys made', r.status === 200 && rkKeys().length === 0, r.status);
 
+  console.log('--- database error while awarding: room still finishes ---');
+  db.clear();
+  {
+    const realRun = run; let broke = false;
+    global.fetch = async (u, o) => ({ ok: true, json: async () => JSON.parse(o.body).map(c => {
+      if (c[0] === 'ZMSCORE' && !broke) { broke = true; return { error: 'boom' }; }
+      return { result: realRun(c) };
+    }) });
+    c = await playGame(four());
+    room = roomOf(c);
+    check('room final with ranked.skip error', room.state === 'final' && room.ranked && room.ranked.skip === 'error', room.ranked);
+    global.fetch = async (u, o) => ({ ok: true, json: async () => JSON.parse(o.body).map(c => ({ result: realRun(c) })) });
+  }
+
   console.log('--- get on a fresh db (no gc:rk keys) ---');
   db.clear();
   r = await callApi({ action: 'create', id: 'sessA', name: 'Alice', pid: A, settings: { game: 'geo' }, rounds: ROUNDS });
