@@ -275,6 +275,141 @@ const starsOf = pid => { const h = db.get('gc:rk:stars') || {}; return pid in h 
   r = await callApi({ action: 'get', code: r.j.code, id: 'sessA' });
   check('fresh get: ranks A = 0/0, crown null', r.status === 200 && r.j.ranks && r.j.ranks[A].pts === 0 && r.j.ranks[A].stars === 0 && r.j.crown === null, r.j.ranks);
 
+  console.log('--- award lock placeholder expires ---');
+  db.clear();
+  {
+    const ps = four(), host = ps[0];
+    let rr = await callApi({ action: 'create', id: host.sid, name: host.name, pid: host.pid, settings: { game: 'geo' }, rounds: ROUNDS });
+    const c5 = rr.j.code;
+    for (const p of ps.slice(1)) await callApi({ action: 'join', code: c5, id: p.sid, name: p.name, pid: p.pid, game: 'geo' });
+    await callApi({ action: 'start', code: c5, id: host.sid });
+    for (let round = 0; round < 5; round++) {
+      for (const p of ps) await callApi({ action: 'guess', code: c5, id: p.sid, round, pts: p.pts });
+      if (round < 4) await callApi({ action: 'next', code: c5, id: host.sid });
+    }
+    const setCalls = [];
+    const realRun2 = run;
+    global.fetch = async (u, o) => ({ ok: true, json: async () => JSON.parse(o.body).map(c => { if (c[0] === 'SET' && /:r$/.test(c[1])) setCalls.push(c.slice()); return { result: realRun2(c) }; }) });
+    try {
+      db.set('gc:room:' + c5 + ':r', '1');
+      rr = await callApi({ action: 'next', code: c5, id: host.sid });
+      check('placeholder present: room untouched', roomOf(c5).state === 'play' && ptsOf(A) === undefined);
+      db.delete('gc:room:' + c5 + ':r'); // placeholder expired
+      setCalls.length = 0;
+      rr = await callApi({ action: 'next', code: c5, id: host.sid });
+      check('after expiry: awarded and final', roomOf(c5).state === 'final' && ptsOf(A) === 3 && starsOf(A) === 1, [roomOf(c5).state, ptsOf(A)]);
+      const ph = setCalls.find(c => c[2] === '1');
+      check('placeholder SET has a short EX (30)', ph && ph.includes('EX') && ph[ph.indexOf('EX') + 1] === 30, ph);
+      const fin = setCalls.find(c => c[2] !== '1');
+      check('ranked JSON overwrite keeps the room TTL', fin && fin[fin.indexOf('EX') + 1] === 6 * 3600, fin);
+    } finally { global.fetch = async (u, o) => ({ ok: true, json: async () => JSON.parse(o.body).map(c => ({ result: realRun2(c) })) }); }
+  }
+
+  console.log('--- host hand-off ---');
+  const realNow = Date.now; let T = 1_700_000_000_000;
+  Date.now = () => T;
+  try {
+    // counts SETs to the room key
+    let saves = 0;
+    const base = run;
+    global.fetch = async (u, o) => ({ ok: true, json: async () => JSON.parse(o.body).map(c => { if (c[0] === 'SET' && /^gc:room:[A-Z0-9]+$/.test(c[1])) saves++; return { result: base(c) }; }) });
+    const mk = async (ps, startIt) => {
+      const host = ps[0];
+      const rr = await callApi({ action: 'create', id: host.sid, name: host.name, pid: host.pid, settings: { game: 'geo' }, rounds: ROUNDS });
+      for (const p of ps.slice(1)) await callApi({ action: 'join', code: rr.j.code, id: p.sid, name: p.name, pid: p.pid, game: 'geo' });
+      if (startIt) await callApi({ action: 'start', code: rr.j.code, id: host.sid });
+      return rr.j.code;
+    };
+    db.clear();
+    let hc = await mk(four(), false);
+    check('create sets hostSeen', roomOf(hc).hostSeen === T, roomOf(hc).hostSeen);
+
+    console.log('  host check-in');
+    const t0 = T; saves = 0;
+    T = t0 + 5000; await callApi({ action: 'get', code: hc, id: 'sessA' });
+    check('host get at +5s: no save', saves === 0 && roomOf(hc).hostSeen === t0, [saves, roomOf(hc).hostSeen]);
+    T = t0 + 11000; await callApi({ action: 'get', code: hc, id: 'sessA' });
+    check('host get at +11s: hostSeen updated, one save', saves === 1 && roomOf(hc).hostSeen === t0 + 11000, [saves, roomOf(hc).hostSeen]);
+    T = t0 + 12000; await callApi({ action: 'get', code: hc, id: 'sessB' });
+    check('non-host get does not touch hostSeen', roomOf(hc).hostSeen === t0 + 11000);
+
+    console.log('  takeover in lobby');
+    T = t0 + 11000 + 31000; saves = 0;
+    r = await callApi({ action: 'get', code: hc, id: 'sessB' });
+    check('lobby: B takes host after 31s silence, returned in same get', roomOf(hc).hostId === 'sessB' && r.j.room.hostId === 'sessB' && roomOf(hc).hostSeen === T, [roomOf(hc).hostId, r.j.room.hostId]);
+    r = await callApi({ action: 'start', code: hc, id: 'sessB' });
+    check('lobby: B can start', roomOf(hc).state === 'play', roomOf(hc).state);
+    r = await callApi({ action: 'start', code: hc, id: 'sessA' });
+    check('old host A can no longer send host actions', r.status === 403 || roomOf(hc).hostId === 'sessB');
+
+    console.log('  not a joined player / no takeover while host recent');
+    db.clear();
+    hc = await mk(four(), false);
+    const tl = T; T = tl + 31000;
+    await callApi({ action: 'get', code: hc, id: 'stranger' });
+    check('stranger cannot take host', roomOf(hc).hostId === 'sessA', roomOf(hc).hostId);
+    await callApi({ action: 'get', code: hc });
+    check('get without id cannot take host', roomOf(hc).hostId === 'sessA');
+    T = tl + 31000; await callApi({ action: 'get', code: hc, id: 'sessB' }); // takes
+    T += 5000; await callApi({ action: 'get', code: hc, id: 'sessC' });
+    check('no second takeover right after one', roomOf(hc).hostId === 'sessB', roomOf(hc).hostId);
+
+    console.log('  takeover in play');
+    db.clear();
+    hc = await mk(four(), true);
+    let tp = T;
+    await callApi({ action: 'guess', code: hc, id: 'sessB', round: 0, pts: 3000, km: 1, lat: 1, lng: 1 });
+    T = tp + 31000;
+    await callApi({ action: 'get', code: hc, id: 'sessC' });
+    check('no takeover by idle player C (no guess this/previous round)', roomOf(hc).hostId === 'sessA', roomOf(hc).hostId);
+    r = await callApi({ action: 'get', code: hc, id: 'sessB' });
+    check('play: B (guessed) takes host', roomOf(hc).hostId === 'sessB' && r.j.room.hostId === 'sessB', roomOf(hc).hostId);
+    r = await callApi({ action: 'next', code: hc, id: 'sessB' });
+    check('play: B can send next', roomOf(hc).round === 1, roomOf(hc).round);
+
+    console.log('  previous-round guess still qualifies');
+    T += 31000;
+    await callApi({ action: 'get', code: hc, id: 'sessC' });
+    check('C (no guess in round 0 or 1) cannot take', roomOf(hc).hostId === 'sessB');
+    await callApi({ action: 'get', code: hc, id: 'sessA' }); // A has no guesses at all -> cannot
+    check('A (no guesses) cannot take', roomOf(hc).hostId === 'sessB');
+    await callApi({ action: 'guess', code: hc, id: 'sessD', round: 1, pts: 1000, km: 1, lat: 1, lng: 1 });
+    await callApi({ action: 'next', code: hc, id: 'sessB' }); // round 2, D guessed round 1 = round-1
+    T += 31000;
+    await callApi({ action: 'get', code: hc, id: 'sessD' });
+    check('D (guessed round-1) takes host', roomOf(hc).hostId === 'sessD', roomOf(hc).hostId);
+
+    console.log('  final room: no takeover');
+    db.clear();
+    hc = await playGame(four());
+    T += 120000;
+    await callApi({ action: 'get', code: hc, id: 'sessB' });
+    check('final: host unchanged', roomOf(hc).hostId === 'sessA' && roomOf(hc).state === 'final');
+
+    console.log('  counted after takeover');
+    db.clear();
+    hc = await mk(four(), true);
+    for (let round = 0; round < 5; round++) {
+      for (const p of four()) await callApi({ action: 'guess', code: hc, id: p.sid, round, pts: p.pts });
+      if (round < 4) { T += 1000; await callApi({ action: 'next', code: hc, id: 'sessA' }); }
+    }
+    T += 31000; // host A vanishes after round 5 guesses
+    await callApi({ action: 'get', code: hc, id: 'sessB' });
+    r = await callApi({ action: 'next', code: hc, id: 'sessB' });
+    check('B took over and finished: final, ranked.n === 4', roomOf(hc).hostId === 'sessB' && roomOf(hc).state === 'final' && roomOf(hc).ranked && roomOf(hc).ranked.n === 4, [roomOf(hc).hostId, roomOf(hc).state, roomOf(hc).ranked]);
+    check('A scored once (3 pts)', ptsOf(A) === 3 && starsOf(A) === 1, [ptsOf(A), starsOf(A)]);
+
+    console.log('  old room without hostSeen');
+    db.clear();
+    hc = await mk(four(), false);
+    { const rm = roomOf(hc); delete rm.hostSeen; db.set('gc:room:' + hc, JSON.stringify(rm)); }
+    await callApi({ action: 'get', code: hc, id: 'sessB' });
+    check('missing hostSeen falls back to createdAt: no instant takeover', roomOf(hc).hostId === 'sessA', roomOf(hc).hostId);
+  } finally {
+    Date.now = realNow;
+    const b = run; global.fetch = async (u, o) => ({ ok: true, json: async () => JSON.parse(o.body).map(c => ({ result: b(c) })) });
+  }
+
   console.log(fails ? `\n${fails} CHECK(S) FAILED` : '\nALL CHECKS PASSED');
   process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

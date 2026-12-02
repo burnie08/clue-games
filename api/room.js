@@ -6,7 +6,7 @@
 //        gc:room:CODE:p  → hash  playerId → {"name": "..."}
 //        gc:room:CODE:g  → hash  "round:playerId" → {"lat","lng","km","pts","pick"}
 //        gc:room:CODE:c  → hash  "time:playerId" → {"id","n","t","ts"}  (chat, max MAX_CHAT messages per room)
-//        gc:room:CODE:r  → "1" once a finished Geo Clue room has handed out rank points (one-time lock)
+//        gc:room:CODE:r  → one-time award lock: "1" (30 s expiry) while a finished Geo Clue room hands out rank points, then the ranked JSON
 // Ranks (Geo Clue only, lib/ranks.js): gc:rk:pts zset pid→points, gc:rk:stars hash pid→wins, gc:rk:names hash pid→name,
 //        gc:rk:crown JSON {pids,names,at} of the last counted winner(s), gc:rk:w:MONDAY / gc:rk:m:YYYY-MM zsets pid→weekScore
 
@@ -16,6 +16,8 @@ const TTL = 6 * 3600;
 const MAX_PLAYERS = 10;
 const ROUNDS = 5;
 const MAX_CHAT = 200;
+const HOST_SEEN_EVERY = 10000, HOST_GONE = 30000;   // host check-in write interval, and silence after which an active player may take over
+const LOCK_PLACEHOLDER_TTL = 30;
 const GAMES = ['geo', 'ntt', 'hh'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PID_RE = /^[a-z0-9]{16}$/;
@@ -64,7 +66,7 @@ async function awardGame(room, data) {
   const list = Object.values(best), n = list.length;
   if (n < MIN_PLAYERS) { room.ranked = { skip: 'players', n }; return true; }
   const LK = 'gc:room:' + room.code + ':r';
-  const [lock] = await redis([['SET', LK, '1', 'NX', 'EX', TTL]]);
+  const [lock] = await redis([['SET', LK, '1', 'NX', 'EX', LOCK_PLACEHOLDER_TTL]]);
   if (lock !== 'OK') {
     const [done] = await redis([['GET', LK]]);
     let ranked = null; try { ranked = done && done !== '1' ? JSON.parse(done) : null; } catch (e) {}
@@ -126,7 +128,7 @@ module.exports = async (req, res) => {
       const s = body.settings || {}, rounds = Array.isArray(body.rounds) ? body.rounds.slice(0, ROUNDS) : [];
       if (!id || rounds.length !== ROUNDS) return fail(400, 'Bad request');
       const room = {
-        hostId: id, state: 'lobby', round: 0, startedAt: 0, forceEnd: -1, createdAt: Date.now(),
+        hostId: id, state: 'lobby', round: 0, startedAt: 0, forceEnd: -1, createdAt: Date.now(), hostSeen: Date.now(),
         settings: { pack: clean(s.pack, 20) || 'world', move: clean(s.move, 10) || 'move', timer: Math.max(0, Math.min(600, +s.timer || 0)),
           game: GAMES.includes(s.game) ? s.game : 'geo', hard: s.hard === true },
         rounds: rounds.map(r => ({ pano: clean(r.pano, 200), heading: +r.heading || 0, lat: +r.lat, lng: +r.lng, desc: clean(r.desc, 200), region: clean(r.region, 60), ans: clean(r.ans, 40) }))
@@ -148,7 +150,20 @@ module.exports = async (req, res) => {
     const room = data.room;
     if (!room) return fail(404, 'Room not found. It may have expired.');
 
-    if (action === 'get') return res.status(200).json({ ...data, ...(await ranksFor(room, data.players)), now: Date.now() });
+    if (action === 'get') {
+      // host check-in / hand-off: the host's polls stamp hostSeen (at most every 10 s); if the host goes quiet for 30 s,
+      // a joined player who is still active (lobby: any; play: guessed this or last round) becomes the host
+      if (id && (room.state === 'lobby' || room.state === 'play')) {
+        const now = Date.now(), seen = room.hostSeen || room.createdAt || 0;
+        if (id === room.hostId) {
+          if (now - seen > HOST_SEEN_EVERY) { room.hostSeen = now; await saveRoom(room); }
+        } else if (now - seen > HOST_GONE && data.players[id] &&
+            (room.state === 'lobby' || data.guesses[room.round + ':' + id] || data.guesses[(room.round - 1) + ':' + id])) {
+          room.hostId = id; room.hostSeen = now; await saveRoom(room);
+        }
+      }
+      return res.status(200).json({ ...data, ...(await ranksFor(room, data.players)), now: Date.now() });
+    }
 
     if (action === 'join') {
       if (!id) return fail(400, 'Bad request');

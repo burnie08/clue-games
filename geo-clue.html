@@ -1350,8 +1350,10 @@ async function pollRoom() {
   catch (e) { if (live && ++live.errs >= 5) { leaveRoom(); showHome(); apiError(e); } return; }
   finally { if (live) live.busy = false; }
   if (!live || d.room.code !== live.code) return;
+  const wasHost = live.data ? isHost() : null;   // null on the first poll, so the room creator isn't told
   live.data = d; live.skew = d.now - Date.now();
   const room = d.room;
+  if (wasHost === false && isHost()) { live.resultSig = ''; live.lobbySig = ''; toast("You're the host now"); }
   if (otherGame(room, room.code)) { clearInterval(pollId); return; }
   drawChat(d);
   if (room.state === 'lobby') return renderLobby(d);
