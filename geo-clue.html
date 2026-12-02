@@ -119,6 +119,18 @@ nav button.on{background:var(--accent);color:#1a1300}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
 .grid3 select{padding:8px;font-size:14px}
 .logo{cursor:pointer}
+.lbTabs{display:flex;gap:4px;margin-bottom:8px}
+.lbTabs button{flex:1;padding:6px 4px;font-size:13px;background:var(--bg)}
+.lbTabs button.on{background:var(--accent);color:#1a1300;font-weight:700}
+.lbRow{display:flex;gap:8px;padding:5px 6px;border-radius:8px;font-size:14px;align-items:baseline}
+.lbRow.me{background:#ffffff14;font-weight:700}
+.lbRow .lbRank{width:28px;color:var(--muted);flex:none}
+.lbRow .lbName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lbRow .lbScore{flex:none}.lbRow small{color:var(--muted);font-weight:400}
+.lbSep{border-top:1px dashed #3a4050;margin:6px 0}
+.lbMsg{color:var(--muted);font-size:13px;padding:6px}
+.lbPost{display:flex;gap:6px;margin:10px 0}
+.lbPost input{flex:1;min-width:0}
 .rcode{font-size:60px;font-weight:800;letter-spacing:12px;color:var(--accent);line-height:1.1}
 #hCode{text-transform:uppercase;letter-spacing:3px}
 </style>
@@ -183,6 +195,7 @@ nav button.on{background:var(--accent);color:#1a1300}
     <p class="help" style="margin:8px 0 0">Pick the live room's map, movement and round timer above. As host you can still change movement and timer in the lobby. You can also finish any game and tap <b>⚔ Challenge a friend</b> to send a link.</p>
   </div>
   <div id="hStatsRow"></div>
+  <div id="hBoard" class="opts"></div>
   <div class="tag" id="hUsage" style="font-size:12px;margin-bottom:6px"></div>
   <div class="hmini"><button id="hHow">How to play</button><button id="hStats">Stats</button><button id="hSet">⚙ Settings</button></div>
   <a class="back" href="index.html">← All games</a>
@@ -674,13 +687,14 @@ function showFinal() {
   $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:1px">Final score · ${modeLabel()}</div><h2>${t.toLocaleString()} <span style="font-size:15px;color:var(--muted)">/ 25,000</span></h2>
     <div class="bar"><div style="width:${t / 250}%"></div></div>
     <div class="rounds">${game.rounds.map((r, i) => `<div><span>${i + 1}. <a href="${mapsLink(r)}" target="_blank">${esc(r.region)}</a></span><span>${r.guess ? fmtDist(r.km) : '—'} · <b>${(r.pts || 0).toLocaleString()}</b></span></div>`).join('')}</div>
-    ${game.mode === 'daily' ? statsRow() : ''}${game.mode === 'chal' ? chalBoard() : ''}
+    ${game.mode === 'daily' ? statsRow() + '<div id="lbLine"></div>' : ''}${game.mode === 'chal' ? chalBoard() : ''}
     <div class="btns"><button class="primary" id="shareBtn">Copy result</button><button id="chalBtn">${game.mode === 'chal' ? '⚔ Send results back' : '⚔ Challenge a friend'}</button>${game.mode === 'unl' ? '<button id="againBtn">New game →</button>' : ''}<button id="homeBtn">⌂ Back to home</button></div>`;
   $('#resPanel').classList.add('on');
   $('#shareBtn').onclick = () => copy(shareText());
   if ($('#againBtn')) $('#againBtn').onclick = () => startUnlimited(true);
   $('#chalBtn').onclick = shareChallenge;
   $('#homeBtn').onclick = showHome;
+  if (game.mode === 'daily') finalBoardLine();
 }
 function shareText() {
   const sq = p => p >= 4000 ? '🟩' : p >= 2000 ? '🟨' : p >= 500 ? '🟧' : '🟥';
@@ -794,6 +808,78 @@ function statsRow() {
   const v = Object.values(LS.get('gc:stats', {})), avg = v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : 0;
   return statsRowHtml([v.length, 'Dailies'], [avg.toLocaleString(), 'Average'], [(v.length ? Math.max(...v) : 0).toLocaleString(), 'Best']);
 }
+// ---------- leaderboard (daily scores, /api/board) ----------
+function pid() {
+  const old = LS.get('gc:pid', '');
+  if (typeof old === 'string' && /^[a-z0-9]{16}$/.test(old)) return old;
+  const a = new Uint8Array(16);
+  try { crypto.getRandomValues(a); } catch (e) { for (let i = 0; i < 16; i++) a[i] = Math.floor(Math.random() * 256); }
+  let p = ''; for (let i = 0; i < 16; i++) p += (a[i] % 36).toString(36);
+  LS.set('gc:pid', p); return p;
+}
+let lbPromise = null;
+// Posts a finished daily once per day. Always resolves (true = on the board), never throws.
+function submitBoard(g) {
+  g = g || game;
+  if (!g || g.mode !== 'daily' || g.phase !== 'final' || !settings.name) return Promise.resolve(false);
+  if (LS.get('gc:lbsent', '') === g.key) return Promise.resolve(true);
+  if (lbPromise) return lbPromise;
+  const pts = g.rounds.reduce((a, r) => a + (r.pts || 0), 0);
+  lbPromise = (async () => {
+    try {
+      const r = await fetch('api/board', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'submit', pid: pid(), name: settings.name, date: g.key, pts }) });
+      if (r.ok) { LS.set('gc:lbsent', g.key); return true; }
+    } catch (e) {}
+    return false;
+  })().then(ok => { lbPromise = null; return ok; });
+  return lbPromise;
+}
+function finalBoardLine() {
+  const el = $('#lbLine'); if (!el) return;
+  const done = ok => { const e = $('#lbLine'); if (e) e.textContent = ok ? 'Posted to the leaderboard ✓' : 'Leaderboard unavailable right now. It will retry from the home screen.'; };
+  const send = () => { el.textContent = 'Posting to the leaderboard…'; submitBoard(game).then(done); };
+  if (settings.name) { send(); return; }
+  el.innerHTML = '<div class="lbPost"><input id="lbName" maxlength="24" placeholder="Your name for the leaderboard" autocomplete="off"><button id="lbPost" class="primary">Post</button></div>';
+  $('#lbPost').onclick = () => {
+    const v = $('#lbName').value.trim().slice(0, 24);
+    if (!v) { toast('Enter a name'); return; }
+    settings.name = v; saveSettings(); send();
+  };
+  $('#lbName').onkeydown = e => { if (e.key === 'Enter') $('#lbPost').click(); };
+}
+let boardTab = 'week', boardData = null, boardFail = false, boardReq = 0;
+async function loadBoard() {
+  const req = ++boardReq;
+  try {
+    const r = await fetch('api/board?pid=' + pid(), { cache: 'no-store' });
+    const j = r.ok ? await r.json() : null;
+    if (req !== boardReq) return;
+    if (j && j.week && j.month && j.all) { boardData = j; boardFail = false; } else boardFail = true;
+  } catch (e) { if (req !== boardReq) return; boardFail = true; }
+  renderBoard();
+}
+function renderBoard() {
+  const el = $('#hBoard'); if (!el) return;
+  const tabs = [['week', 'Week'], ['month', 'Month'], ['all', 'All-time']];
+  let body;
+  if (boardFail) body = '<div class="lbMsg">Leaderboard unavailable</div>';
+  else if (!boardData) body = '<div class="lbMsg">Loading…</div>';
+  else {
+    const b = boardData[boardTab], all = boardTab === 'all', me = b.me;
+    const row = (e, you) => `<div class="lbRow${you ? ' me' : ''}"><span class="lbRank">${e.rank}.</span><span class="lbName">${esc(e.name)}${you ? ' (you)' : ''}</span><span class="lbScore">${(+e.score || 0).toLocaleString()} <small>${all ? 'avg · ' + (e.games || 0) + ' games' : 'pts'}</small></span></div>`;
+    const isMe = e => me && me.rank === e.rank && me.name === e.name;
+    body = '';
+    if (all && !(me && me.rank)) body += `<div class="lbMsg">Play ${b.min || 10} dailies to join (${me ? me.games : 0}/${b.min || 10})</div>`;
+    body += b.top.length ? b.top.map(e => row(e, isMe(e))).join('') : '<div class="lbMsg">No scores yet. Be the first!</div>';
+    if (me && me.rank && !b.top.some(isMe)) body += '<div class="lbSep"></div>' + row(me, true);
+  }
+  el.innerHTML = '<div class="optsTitle">🏆 Leaderboard</div><div class="lbTabs">' + tabs.map(([k, n]) => `<button data-t="${k}" class="${k === boardTab ? 'on' : ''}">${n}</button>`).join('') + '</div>' + body;
+}
+$('#hBoard').onclick = e => {
+  const t = e.target.closest && e.target.closest('button[data-t]');
+  if (t) { boardTab = t.dataset.t; renderBoard(); }
+};
+
 function homeOn() { return $('#home').classList.contains('on'); }
 function showHome() { clearInterval(timerId); edge(0); Snd.stopMusic(); if (live) leaveRoom(); renderHome(); $('#home').classList.add('on'); $('#home').scrollTop = 0; }
 function hideHome() { $('#home').classList.remove('on'); }
@@ -818,6 +904,8 @@ function renderHome() {
   fill('#lTimer', LIVE_TIMERS.map(t => [t, '⏱ ' + timerName(t)]), settings.liveTimer);
   $('#hUnl').textContent = unlMatches(LS.get('gc:g:unl', null)) ? 'Continue Unlimited game' : 'Play Unlimited';
   $('#hStatsRow').innerHTML = statsRow();
+  renderBoard();
+  submitBoard(g).then(loadBoard);
   renderMeters();
   loadShared().then(renderMeters);
 }

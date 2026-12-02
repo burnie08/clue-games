@@ -138,8 +138,100 @@ async function serverTests() {
   process.env.KV_REST_API_URL = keep; process.env.KV_REST_API_TOKEN = 't';
 }
 
+// ---- page tests (geo-clue.html in jsdom, /api/board routed to the real handler) ----
+const { JSDOM } = require('jsdom'); const fs = require('fs');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const pageHtml = fs.readFileSync(path.join(ROOT, 'geo-clue.html'), 'utf8');
+const pageSrc = pageHtml.match(/<script>([\s\S]*)<\/script>/)[1];
+function browser(opts) {
+  opts = opts || {};
+  const dom = new JSDOM(pageHtml, { runScripts: 'outside-only', url: 'https://clue-games.vercel.app/geo-clue.html' });
+  const w = dom.window, d = w.document;
+  w.HTMLMediaElement.prototype.load = () => {}; w.HTMLMediaElement.prototype.play = () => Promise.resolve(); w.HTMLMediaElement.prototype.pause = () => {};
+  w.requestAnimationFrame = () => 0; w.cancelAnimationFrame = () => {};
+  const s = { key: 'AIzaX' }; if (opts.name) s.name = opts.name;
+  w.localStorage.setItem('gc:settings', JSON.stringify(s));
+  const log = { posts: [], gets: 0, errors: [] };
+  w.addEventListener('error', e => log.errors.push(e.message));
+  w.fetch = async (u, o) => {
+    u = String(u);
+    if (u.includes('api/board')) {
+      if (opts.board503) { log.gets++; return { ok: false, status: 503, json: async () => ({ error: 'nodb' }) }; }
+      if (o && o.method === 'POST') { const b = JSON.parse(o.body); log.posts.push(b); const r = await call('POST', b); return { ok: r.status < 300, status: r.status, json: async () => r.j }; }
+      log.gets++; const q = new URL(u, 'https://x/').searchParams; const r = await call('GET', { pid: q.get('pid') || '' });
+      return { ok: r.status < 300, status: r.status, json: async () => r.j };
+    }
+    return { ok: false, status: 503, json: async () => ({ error: 'nodb' }) };
+  };
+  class LL { constructor(a, b) { this.a = a; this.b = b } lat() { return this.a } lng() { return this.b } }
+  class O { constructor(o) { this.o = o || {}; this.ls = {} } addListener(e, f) { this.ls[e] = f } setMap(m) { this.m = m } getMap() { return this.m } }
+  class Marker extends O { constructor(o) { super(o); this.m = o.map; this.p = o.position } setPosition(p) { this.p = p } getPosition() { return new LL(this.p.lat, this.p.lng) } }
+  class Map extends O { setCenter() {} setZoom() {} fitBounds() {} }
+  class Pano extends O { constructor(e, o) { super(o); this.pano = o.pano } setOptions(o) { this.pano = o.pano } getPano() { return this.pano } setPano(p) { this.pano = p } setPov() {} setZoom() {} }
+  let n = 0; class SVS { async getPanorama(r) { n++; return { data: { location: { pano: 'P' + n, latLng: new LL(r.location.lat, r.location.lng), description: 'X' } } }; } }
+  w.__LL = LL;
+  w.google = { maps: { importLibrary: async k => ({ core: { LatLngBounds: class { extend() {} }, SymbolPath: { CIRCLE: 0 } }, maps: { Map, Polyline: O }, streetView: { StreetViewPanorama: Pano, StreetViewService: SVS, StreetViewSource: { GOOGLE: 'g', OUTDOOR: 'o' } }, marker: { Marker } })[k] } };
+  w.eval(pageSrc + ';window.__t={g:()=>game,map:()=>map};');
+  return { w, d, log };
+}
+async function playDaily(b) {
+  const { w, d } = b;
+  d.querySelector('#hDaily').click(); await sleep(50); await w.__gcReady(); await sleep(200);
+  for (let i = 0; i < 5; i++) { const r = w.__t.g().rounds[i]; w.__t.map().ls.click({ latLng: new w.__LL(r.lat + 1, r.lng + 1) }); d.querySelector('#guessBtn').click(); d.querySelector('#nextBtn').click(); }
+  await sleep(100);
+}
+const txt = (d, sel) => (d.querySelector(sel) ? d.querySelector(sel).textContent.replace(/\s+/g, ' ').trim() : '');
+
+async function pageTests() {
+  db.clear();
+  console.log('--- page: named player plays the daily ---');
+  const A = browser({ name: 'Ann' });
+  await sleep(100);
+  check('home shows #hBoard with 3 tabs', !!A.d.querySelector('#hBoard') && A.d.querySelectorAll('#hBoard .lbTabs button').length === 3, txt(A.d, '#hBoard'));
+  await playDaily(A);
+  const total = A.w.__t.g().rounds.reduce((a, r) => a + (r.pts || 0), 0);
+  check('final panel says posted', /Posted to the leaderboard/.test(txt(A.d, '#resPanel')), txt(A.d, '#resPanel').slice(-120));
+  check('one submit, date = game.key, pts = total', A.log.posts.length === 1 && A.log.posts[0].date === A.w.__t.g().key && A.log.posts[0].pts === total && A.log.posts[0].name === 'Ann', A.log.posts);
+  check('pid is 16 lowercase base36 chars', A.log.posts.length > 0 && /^[a-z0-9]{16}$/.test(A.log.posts[0].pid), A.log.posts[0] && A.log.posts[0].pid);
+  A.d.querySelector('#homeBtn').click(); await sleep(100);
+  const getsAfterFirst = A.log.gets;
+  check('home board shows Ann (you) in Week', /Ann/.test(txt(A.d, '#hBoard')) && /\(you\)/.test(txt(A.d, '#hBoard')), txt(A.d, '#hBoard'));
+  const tabs = A.d.querySelectorAll('#hBoard .lbTabs button');
+  check('tab labels Week / Month / All-time', [...tabs].map(b => b.textContent).join('|') === 'Week|Month|All-time', [...tabs].map(b => b.textContent));
+  if (tabs[2]) tabs[2].click(); await sleep(30);
+  check('All-time tab says Play 10 dailies to join (1/10)', /Play 10 dailies to join \(1\/10\)/.test(txt(A.d, '#hBoard')), txt(A.d, '#hBoard'));
+  check('tab switch does not refetch', A.log.gets === getsAfterFirst, A.log.gets);
+  for (let i = 0; i < 2; i++) { A.d.querySelector('#hDaily').click(); await sleep(100); A.d.querySelector('#homeBtn').click(); await sleep(100); }
+  check('still exactly one submit after re-opening home twice', A.log.posts.length === 1, A.log.posts.length);
+
+  console.log('--- page: no name, posts via final panel ---');
+  const B = browser({});
+  await sleep(100);
+  await playDaily(B);
+  check('final panel has #lbName + #lbPost', !!B.d.querySelector('#lbName') && !!B.d.querySelector('#lbPost'), txt(B.d, '#resPanel').slice(-150));
+  check('nothing submitted before posting', B.log.posts.length === 0, B.log.posts.length);
+  if (B.d.querySelector('#lbName')) { B.d.querySelector('#lbName').value = '<b>Bo</b>'; B.d.querySelector('#lbPost').click(); } await sleep(150);
+  check('one submit with the typed name', B.log.posts.length === 1 && B.log.posts[0].name === '<b>Bo</b>', B.log.posts);
+  const saved = JSON.parse(B.w.localStorage.getItem('gc:settings'));
+  check('settings.name saved', saved.name === '<b>Bo</b>', saved.name);
+  check('final panel shows posted, #homeBtn still there', /Posted to the leaderboard/.test(txt(B.d, '#resPanel')) && !!B.d.querySelector('#homeBtn'));
+  B.d.querySelector('#homeBtn').click(); await sleep(100);
+  check('home board shows <b>Bo</b> as text', txt(B.d, '#hBoard').includes('<b>Bo</b>'), txt(B.d, '#hBoard'));
+  check('no <b> element inside #hBoard', !B.d.querySelector('#hBoard b'));
+
+  console.log('--- page: board unavailable (503) ---');
+  const C = browser({ name: 'Cy', board503: true });
+  await sleep(100);
+  check('home shows Leaderboard unavailable', /Leaderboard unavailable/.test(txt(C.d, '#hBoard')), txt(C.d, '#hBoard'));
+  await playDaily(C);
+  check('final panel still has #homeBtn', !!C.d.querySelector('#homeBtn'));
+  C.d.querySelector('#homeBtn').click(); await sleep(100);
+  check('home still unavailable, no errors', /Leaderboard unavailable/.test(txt(C.d, '#hBoard')) && C.log.errors.length === 0, C.log.errors);
+}
+
 (async () => {
   await serverTests();
+  await pageTests();
   console.log(fails ? '\n' + fails + ' CHECK(S) FAILED' : '\nALL CHECKS PASSED');
   process.exit(fails ? 1 : 0);
 })().catch(e => { console.error('CRASH', e); process.exit(1); });
