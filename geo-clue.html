@@ -146,6 +146,13 @@ nav button.on{background:var(--accent);color:#1a1300}
 .lbRow .lbRank{width:28px;color:var(--muted);flex:none}
 .lbRow .lbName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lbRow .lbScore{flex:none}.lbRow small{color:var(--muted);font-weight:400}
+.badge{flex:none;vertical-align:middle}.badge .f{fill:#99D9D9;stroke:none}.rankTag{display:inline-flex;align-items:center;gap:3px}.rtStars{font-size:11px}
+.rankCard{display:flex;align-items:center;gap:12px;background:var(--panel);border-radius:12px;padding:10px 14px;margin-bottom:12px}
+.rcName{font-weight:700;font-size:17px}.rcNext,.rcStars{font-size:13px;color:var(--muted);margin-top:2px}.rcStars{color:var(--text)}
+.dots{display:inline-flex;gap:4px;align-items:center;margin:4px 0}.dot{width:9px;height:9px;border-radius:50%;background:#2a3040;display:inline-block}.dot.on{background:#99D9D9}.climb{width:14px;height:3px;border-radius:2px;background:#E9072B;display:inline-block}
+.blink{animation:blink 2.5s ease-in-out infinite}.flipIn{animation:flipIn .6s ease-out}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.2}}@keyframes flipIn{from{transform:rotateY(90deg);opacity:0}to{transform:rotateY(0);opacity:1}}
+@media (prefers-reduced-motion:reduce){.blink,.flipIn{animation:none}}
 .lbSep{border-top:1px dashed #3a4050;margin:6px 0}
 .lbMsg{color:var(--muted);font-size:13px;padding:6px}
 .lbPost{display:flex;gap:6px;margin:10px 0}
@@ -215,6 +222,7 @@ nav button.on{background:var(--accent);color:#1a1300}
     <p class="help" style="margin:8px 0 0">Pick the live room's map, movement and round timer above. As host you can still change movement and timer in the lobby. You can also finish any game and tap <b>⚔ Challenge a friend</b> to send a link.</p>
   </div>
   <div id="hStatsRow"></div>
+  <div id="hRank"></div>
   <div id="hBoard" class="opts"></div>
   <div class="tag" id="hUsage" style="font-size:12px;margin-bottom:6px"></div>
   <div class="hmini"><button id="hHow">How to play</button><button id="hStats">Stats</button><button id="hSet">⚙ Settings</button></div>
@@ -1083,6 +1091,77 @@ $('#hBoard').onclick = e => {
   if (t) { boardTab = t.dataset.t; renderBoard(); }
 };
 
+// ---------- ranks ----------
+// Same ladder and maths as lib/ranks.js (the page can't import it: no build step).
+const LADDER = [
+  { name: 'Tourist', step: 3, start: 0 },
+  { name: 'Backpacker', step: 3, start: 9 },
+  { name: 'Hiker', step: 4, start: 18 },
+  { name: 'Wayfinder', step: 4, start: 30 },
+  { name: 'Navigator', step: 5, start: 42 },
+  { name: 'Cartographer', step: 5, start: 57 },
+  { name: 'Explorer', step: 6, start: 72 },
+  { name: 'Pathfinder', step: 6, start: 90 },
+  { name: 'Globetrotter', step: 7, start: 108 },
+  { name: 'Satellite', step: null, start: 159 }
+];
+const FINAL_CLIMB = 129, RANK_TOP = 159;
+function rankOf(pts) {
+  pts = Math.max(0, +pts || 0);
+  let i = 0;
+  while (i < LADDER.length - 1 && pts >= LADDER[i + 1].start) i++;
+  const r = LADDER[i];
+  if (r.step === null) return { i, name: r.name, step: 0, into: pts - r.start, cost: null, toNext: null, floor: r.start };
+  if (i === 8 && pts >= FINAL_CLIMB) return { i, name: r.name, step: 3, into: pts - FINAL_CLIMB, cost: RANK_TOP - FINAL_CLIMB, toNext: RANK_TOP - pts, floor: FINAL_CLIMB };
+  const step = Math.floor((pts - r.start) / r.step);
+  const into = pts - r.start - step * r.step;
+  return { i, name: r.name, step, into, cost: r.step, toNext: r.step - into, floor: r.start };
+}
+const starsText = n => '🏆'.repeat(Math.floor(n / 5)) + '⭐'.repeat(n % 5);
+const BADGE_ICONS = [
+ '<rect x="-22" y="-14" width="44" height="30" rx="4"/><path d="M-8,-14 L-5,-20 L5,-20 L8,-14"/><circle cx="0" cy="1" r="9"/><circle class="f" cx="14" cy="-8" r="2"/>',
+ '<path d="M-16,24 L-16,-8 Q-16,-22 0,-22 Q16,-22 16,-8 L16,24 Z M-16,-4 Q0,6 16,-4 M-5,-22 Q0,-30 5,-22"/><rect x="-9" y="8" width="18" height="11" rx="2"/>',
+ '<path d="M-26,22 L-8,-12 L2,4 L10,-20 L28,22 Z"/><path class="f" d="M10,-20 L4,-8 L10,-11 L15,-8 Z"/><path stroke-width="2.5" stroke-dasharray="1 5" d="M-2,20 Q6,12 0,6 Q-6,0 6,-6"/>',
+ '<path d="M0,-28 L0,26 M-10,26 L10,26"/><path stroke-width="2.5" d="M2,-20 L20,-20 L26,-14 L20,-8 L2,-8 Z M-2,-4 L-20,-4 L-26,2 L-20,8 L-2,8 Z"/>',
+ '<circle cx="0" cy="-2" r="17" stroke-width="1.5"/><path class="f" d="M0,-28 L5,-7 L26,-2 L5,3 L0,24 L-5,3 L-26,-2 L-5,-7 Z"/>',
+ '<path stroke-width="2.5" d="M-26,-14 L-10,-20 L8,-14 L26,-20 L26,18 L8,24 L-10,18 L-26,24 Z"/><path stroke-width="1.2" d="M-10,-20 L-10,18 M8,-14 L8,24"/><path stroke-width="2" stroke-dasharray="1 4" d="M-19,12 Q-8,2 4,6 Q12,8 16,0"/><path class="f" d="M16,4 Q9,-4 9,-8 A7,7 0 1 1 23,-8 Q23,-4 16,4 Z"/><circle fill="#001628" stroke="none" cx="16" cy="-8" r="2.5"/>',
+ '<path stroke-linecap="butt" stroke-width="6" d="M-22,22 L-10,10"/><path stroke-linecap="butt" stroke-width="9" d="M-8,8 L6,-6"/><path stroke-linecap="butt" stroke-width="12" d="M8,-8 L18,-18"/><path stroke="#E9072B" stroke-width="2" d="M-24,-22 L-24,-12 M-29,-17 L-19,-17"/>',
+ '<circle class="f" cx="-22" cy="22" r="4"/><path stroke-width="3.5" stroke-dasharray="1 7" d="M-22,22 Q-24,4 -8,6 Q8,8 6,-8 Q4,-18 12,-20"/><path stroke="#E9072B" stroke-width="3.5" d="M14,-28 L26,-16 M26,-28 L14,-16"/>',
+ '<circle cx="0" cy="4" r="20"/><ellipse stroke-width="2" cx="0" cy="4" rx="9" ry="20"/><path stroke-width="2" d="M-20,4 L20,4 M-16,-7 Q0,-3 16,-7 M-16,15 Q0,11 16,15"/><circle fill="#E9072B" stroke="none" cx="-12" cy="-26" r="3"/><circle fill="#E9072B" stroke="none" cx="0" cy="-30" r="3"/><circle fill="#E9072B" stroke="none" cx="12" cy="-26" r="3"/>',
+ '<ellipse stroke-width="1.2" stroke-dasharray="3 4" cx="0" cy="4" rx="34" ry="12" transform="rotate(-15 0 4)"/><g transform="rotate(-30)"><rect class="f" x="-7" y="-9" width="14" height="18" rx="2"/><rect stroke-width="2" x="-30" y="-6" width="19" height="12"/><rect stroke-width="2" x="11" y="-6" width="19" height="12"/><path stroke-width="1.5" d="M-20.5,-6 L-20.5,6 M20.5,-6 L20.5,6 M-11,0 L-7,0 M7,0 L11,0 M-5,-9 Q0,-17 5,-9 M0,-13 L0,-19"/><circle class="blink" fill="#E9072B" stroke="none" cx="0" cy="-21" r="3"/></g>'
+];
+function badgeSvg(i, size) {
+  i = Math.max(0, Math.min(9, i | 0)); size = +size || 24;
+  let frame;
+  if (i === 9) frame = '<circle r="46" fill="#001628" stroke="#E9072B" stroke-width="3"/><circle r="40" fill="none" stroke="#99D9D9" stroke-width="1.5"/>';
+  else {
+    const t = i < 3 ? 0 : i < 6 ? 1 : 2;
+    const shield = 'M-38,-44 L38,-44 L38,6 Q38,36 0,50 Q-38,36 -38,6 Z', rim = 'M-31,-37 L31,-37 L31,5 Q31,29 0,42 Q-31,29 -31,5 Z';
+    frame = t === 0 ? `<path d="${shield}" fill="#0d2a40" stroke="#5f93a3" stroke-width="1.5"/>`
+      : `<path d="${shield}" fill="#001628" stroke="#99D9D9" stroke-width="${t === 1 ? 2.5 : 3}"/><path d="${rim}" fill="none" stroke="${t === 1 ? '#99D9D9' : '#E9072B'}" stroke-width="${t === 1 ? 1 : 2}"/>`;
+  }
+  return `<svg class="badge" width="${size}" height="${size}" viewBox="-50 -50 100 100" aria-hidden="true">${frame}<g fill="none" stroke="#99D9D9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${BADGE_ICONS[i]}</g></svg>`;
+}
+// crown + badge + stars; rp = rank points
+function rankTag(o, size) {
+  o = o || {};
+  const st = starsText(Math.max(0, +o.stars || 0));
+  return `<span class="rankTag">${o.crown ? '👑' : ''}${badgeSvg(rankOf(o.rp).i, size || 18)}${st ? `<span class="rtStars">${st}</span>` : ''}</span>`;
+}
+function stepDots(r) {
+  if (r.cost === null) return '';
+  const lit = r.step >= 3 ? 3 : r.step;
+  return '<span class="dots">' + [0, 1, 2].map(k => `<i class="dot${k < lit ? ' on' : ''}"></i>`).join('') + (r.step >= 3 ? '<i class="climb"></i>' : '') + '</span>';
+}
+let liveMine = { pts: 0, stars: 0, crown: false }; // Task 7 fills this from the Live board
+function renderRankCard(mine) {
+  const el = $('#hRank'); if (!el) return;
+  mine = mine || {};
+  const pts = Math.max(0, +mine.pts || 0), r = rankOf(pts), stars = Math.max(0, +mine.stars || 0);
+  const next = r.toNext === null ? '' : `<div class="rcNext">${r.toNext} pts to ${r.step >= 3 ? 'Satellite' : 'next step'}</div>`;
+  el.innerHTML = `<div class="rankCard">${badgeSvg(r.i, 64)}<div class="rcBody"><div class="rcName">${r.name}${mine.crown ? ' 👑' : ''}</div>${stepDots(r)}${next}${stars ? `<div class="rcStars">${starsText(stars)}</div>` : ''}</div></div>`;
+}
+
 function homeOn() { return $('#home').classList.contains('on'); }
 function showHome() { clearInterval(timerId); edge(0); hideClue(); Snd.stopMusic(); if (live) leaveRoom(); renderHome(); $('#home').classList.add('on'); $('#home').scrollTop = 0; }
 function hideHome() { $('#home').classList.remove('on'); }
@@ -1107,6 +1186,7 @@ function renderHome() {
   fill('#lTimer', LIVE_TIMERS.map(t => [t, '⏱ ' + timerName(t)]), settings.liveTimer);
   $('#hUnl').textContent = unlMatches(LS.get('gc:g:unl', null)) ? 'Continue Unlimited game' : 'Play Unlimited';
   $('#hStatsRow').innerHTML = statsRow();
+  renderRankCard(liveMine);
   renderBoard();
   submitBoard(g).then(loadBoard);
   renderMeters();
