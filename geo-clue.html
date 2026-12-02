@@ -65,11 +65,16 @@ nav button.on{background:var(--accent);color:#1a1300}
 #resPanel.big .sub{color:var(--muted);font-size:14px;margin-bottom:2px}
 #resPanel.big .btns button{padding:12px 18px;font-size:16px}
 /* spotting-clue pop-up shown after each round */
-#clueCard{position:absolute;top:56px;left:50%;transform:translate(-50%,-12px);z-index:9;width:min(460px,92vw);background:var(--panel);border:1px solid #e4b34366;border-radius:14px;padding:12px 40px 12px 16px;box-shadow:0 10px 40px #000a;text-align:left;opacity:0;pointer-events:none;transition:opacity .35s,transform .35s}
-#clueCard.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
-#clueCard .ct{color:var(--accent);font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:1px;margin-bottom:4px}
-#clueCard .cx{font-size:16px;line-height:1.45}
-#clueCard .close{position:absolute;right:6px;top:6px;background:none;font-size:20px;padding:4px 8px;color:var(--muted)}
+#clueCard{position:absolute;top:56px;left:50%;transform:translate(-50%,-24px) scale(.96);z-index:9;width:min(600px,94vw);display:flex;gap:16px;align-items:center;background:linear-gradient(135deg,#232838,#181b24);border:2px solid var(--accent);border-radius:18px;padding:14px 44px 14px 14px;box-shadow:0 0 0 4px #e4b34322,0 14px 50px #000c;text-align:left;opacity:0;pointer-events:none;transition:opacity .4s,transform .45s cubic-bezier(.2,1.4,.4,1)}
+#clueCard.on{opacity:1;transform:translate(-50%,0) scale(1);pointer-events:auto;animation:clueGlow 2.4s ease-in-out .5s 2}
+@keyframes clueGlow{0%,100%{box-shadow:0 0 0 4px #e4b34322,0 14px 50px #000c}50%{box-shadow:0 0 0 8px #e4b34355,0 14px 50px #000c}}
+#clueCard .cart{flex:none;width:160px;height:110px;border-radius:12px;background:#0f1117;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#clueCard .cart:empty{display:none}
+#clueCard .cbody{flex:1;min-width:0}
+#clueCard .ct{color:var(--accent);font-weight:800;font-size:14px;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;display:flex;align-items:center;gap:8px}
+#clueCard .ct .cf{width:28px;height:auto;border-radius:3px;box-shadow:0 0 0 1px #0006}
+#clueCard .cx{font-size:19px;line-height:1.4;font-weight:600}
+#clueCard .close{position:absolute;right:8px;top:8px;background:none;font-size:22px;padding:4px 9px;color:var(--muted)}
 #msg{position:absolute;inset:0;z-index:9;display:none;align-items:center;justify-content:center;text-align:center;padding:20px;background:var(--bg)}
 #msg.on{display:flex}
 #msg .inner{max-width:480px;color:var(--muted);line-height:1.5}
@@ -106,7 +111,9 @@ nav button.on{background:var(--accent);color:#1a1300}
   #resPanel{bottom:10px;min-width:0;width:92vw}
   #resPanel.big{width:94vw;padding:16px 16px;max-height:58vh}
   #resPanel.big .rounds{font-size:16px}
-  #clueCard{top:50px}
+  #clueCard{top:50px;gap:10px;padding:10px 38px 10px 10px}
+  #clueCard .cart{width:112px;height:77px}#clueCard .cart svg{width:112px;height:77px}
+  #clueCard .cx{font-size:16px}
 }
 
 /* ---------- home + end screens ---------- */
@@ -183,7 +190,7 @@ nav button.on{background:var(--accent);color:#1a1300}
     <button id="guessBtn" class="primary" disabled>Place a pin on the map</button>
   </div>
   <div id="resPanel"></div>
-  <div id="clueCard" role="status"><button class="close" id="clueX" aria-label="Close clue">×</button><div class="ct" id="clueT"></div><div class="cx" id="clueTx"></div></div>
+  <div id="clueCard" role="status"><button class="close" id="clueX" aria-label="Close clue">×</button><div class="cart" id="clueArt"></div><div class="cbody"><div class="ct" id="clueT"></div><div class="cx" id="clueTx"></div></div></div>
   <div id="msg"><div class="inner" id="msgInner">Loading…</div></div>
 </div>
 <div id="modal" hidden><div class="mbox"><button class="close" id="mclose">×</button><div id="mbody"></div></div></div>
@@ -340,88 +347,135 @@ const ROUNDS = 5;
 // the location came from. Picked by pano ID so everyone in a
 // live room sees the same clue.
 // ============================================================
-const US_CLUES = ['Yellow center lines, white edge lines and speed limits in mph are classic USA.', 'Big green highway signs with white letters are a US giveaway.', 'Mailboxes on posts at the roadside are a very American sight.'];
-const AU_CLUES = ['Australia drives on the left. Look for gum trees and red dirt.', 'Yellow diamond warning signs, sometimes with a kangaroo on them, mean Australia.'];
+// Each clue = [text, picture]. Pictures are drawn by clueArt():
+//   ['drive','L'|'R']  road from above, car on that side      ['lines', colour]  road with that centre-line colour
+//   ['plate', bg, text colour, band, text]  band = eu (blue strip left) | both (blue both sides) | top (blue band) | none
+//   ['script', sample text]   ['kmh', n] round speed sign   ['mph', n] US speed sign   ['stop', word]
+//   ['diamond', emoji]  yellow warning sign   ['town', name]  yellow town sign   ['green', text]  highway sign
+//   ['pole']  black/yellow striped pole   ['bollard']  French road post   ['emoji', icons]  scenery
+const US_CLUES = [['Yellow center lines, white edge lines and speed limits in mph are classic USA.', ['mph', 55]], ['Big green highway signs with white letters are a US giveaway.', ['green', 'EXIT 12']], ['Mailboxes on posts at the roadside are a very American sight.', ['emoji', '📫🛣️']]];
+const AU_CLUES = [['Australia drives on the left. Look for gum trees and red dirt.', ['drive', 'L']], ['Yellow diamond warning signs, sometimes with a kangaroo on them, mean Australia.', ['diamond', '🦘']]];
 const CLUES = {
-  'USA West': [...US_CLUES, 'Desert, big mountains and wide open sky are typical of the US West.'],
-  'USA Central': [...US_CLUES, 'Flat farmland and tall grain elevators point to the Great Plains.'],
-  'USA East': [...US_CLUES, 'Thick leafy forest and old brick towns are typical of the US East.'],
-  'Hawaii': ['Black volcanic rock, palm trees and US-style signs mean Hawaii.', 'Hawaiian street names are full of vowels, like Kalanianaʻole.'],
-  'Canada': ['Canada looks a lot like the US, but speed signs are in km/h.', 'In Quebec, signs are in French and stop signs say ARRÊT.', 'Endless evergreen forest plus km/h signs is a strong Canada hint.'],
-  'Mexico': ['Mexico has lots of topes, big speed bumps, and signs in Spanish.', 'Bright painted walls and Spanish shop signs are common in Mexican towns.'],
-  'Guatemala': ['Colourful "chicken buses", volcanoes and Spanish signs point to Guatemala.'],
-  'Puerto Rico': ['Puerto Rico mixes US-style roads with Spanish signs.', 'In Puerto Rico, distances are in km but speed limits are in mph.'],
-  'Colombia': ['Colombia: steep green mountains, Spanish signs and yellow licence plates.'],
-  'Ecuador': ['Ecuador sits right on the equator. Look for the Andes and Spanish signs.'],
-  'Peru': ['Peru has a dry desert coast and the high Andes. Mud-brick homes are common.'],
-  'Bolivia': ['Bolivia has high, flat, dry plains called the Altiplano. It has no coast.'],
-  'Brazil': ['Brazil speaks Portuguese, not Spanish. Watch for words like "rua" and "avenida".', 'Red dirt roads are a strong Brazil hint.', 'Newer Brazilian plates are white with a blue band on top.'],
-  'Uruguay': ['Uruguay is small and very flat, with grassy farmland and Spanish signs.'],
-  'Argentina': ['Argentina has the flat pampas and the dry, windy south called Patagonia.', 'Argentine plates are white with a blue band on top.'],
-  'Chile': ['Chile is long and thin, with the Andes always on one side.'],
-  'UK': ['The UK drives on the left and uses miles.', 'UK cars have white plates on the front and yellow plates on the back.'],
-  'Ireland': ['Ireland drives on the left, but speed signs are in km/h.', 'Irish signs show Irish and English, and warning signs are yellow diamonds.'],
-  'France': ['French plates are white with blue strips on both sides.', 'French roadside posts are white with a black stripe and a red reflector.'],
-  'Spain': ['Spain: dry hills, olive groves in the south and signs in Spanish.', 'Spanish towns often have white or cream houses with clay roofs.'],
-  'Portugal': ['Portuguese words like "rua" look a bit like Spanish, but spelled differently.', 'Portugal has lots of white houses with orange roofs.'],
-  'Italy': ['Italian plates are white with blue strips on both sides.', 'Italian towns sit on hills with old stone buildings and terracotta roofs.'],
-  'Germany': ['Every German village has a yellow sign with its name at the edge of town.', 'German words are long and use letters like ß and ü.'],
-  'Netherlands': ['The Netherlands is very flat, with canals and bike paths everywhere.', 'Dutch licence plates are yellow.'],
-  'Belgium': ['Belgian plates are white with red letters.', 'Belgian signs are in Dutch in the north and French in the south.'],
-  'Switzerland': ['Switzerland: big mountains, tidy towns and signs in German, French or Italian.'],
-  'Austria': ['Austria: the Alps, German signs and red-white-red flags.'],
-  'Poland': ['Polish uses letters like ł, ż and ś.'],
-  'Czechia': ['Czech uses letters like ř and ě that no other language has.'],
-  'Hungary': ['Hungarian words are long with accents like ő and ű.'],
-  'Romania': ['Romanian uses letters like ș and ț. Horse carts still show up in villages.'],
-  'Bulgaria': ['Bulgaria writes in the Cyrillic alphabet, like Russian.'],
-  'Greece': ['Greek signs use the Greek alphabet, often with English below.'],
-  'Croatia': ['Croatia: rocky coast, red roofs and letters like č and š.'],
-  'Slovenia': ['Slovenia: green hills, the Alps and letters like č, š and ž.'],
-  'Serbia': ['Serbia mixes Cyrillic and Latin letters on its signs.'],
-  'Norway': ['Norway: fjords, steep mountains and yellow center lines.'],
-  'Sweden': ['Red wooden houses and forest are classic Sweden. Look for å, ä and ö.'],
-  'Finland': ['Finland is endless forest and lakes. Finnish words have double letters like "aa".'],
-  'Denmark': ['Denmark is flat farmland. Danish uses the letters æ and ø.'],
-  'Estonia': ['Estonia is flat and forested. Estonian uses the letter õ.'],
-  'Latvia': ['Latvian marks long vowels with a line on top, like ā and ē.'],
-  'Lithuania': ['Lithuanian uses letters with little tails, like ą and ų.'],
-  'Iceland': ['Iceland has almost no trees, just moss on lava rock. Look for þ and ð.'],
-  'Turkey': ['Turkish uses letters like ğ and ş. Mosques with tall minarets are common.'],
-  'Russia': ['Russia: Cyrillic signs and long straight roads through birch forest.'],
-  'Japan': ['Japan drives on the left.', 'Japan has black-and-yellow striped poles and lots of overhead wires.', 'Tiny boxy "kei" cars with yellow plates are a Japan giveaway.'],
-  'South Korea': ['Korean letters are circles and lines grouped into little blocks.'],
-  'Taiwan': ['Taiwan: Chinese characters, scooters everywhere and driving on the right.'],
-  'Thailand': ['Thailand drives on the left. Thai script has lots of little loops.'],
-  'Malaysia': ['Malaysia drives on the left. Signs are in Malay with normal Latin letters.', 'Malaysian plates are black with white letters.'],
-  'Indonesia': ['Indonesia drives on the left. Black plates and lots of motorbikes.'],
-  'Philippines': ['The Philippines: colourful jeepneys and English or Filipino signs.'],
-  'India': ['India drives on the left. Busy roads, tuk-tuks and Hindi or other scripts.'],
-  'Sri Lanka': ['Sri Lanka drives on the left. Sinhala script is very round and curly.'],
-  'Bangladesh': ['Bangladesh drives on the left. Bengali letters hang from a flat top line.'],
-  'Cambodia': ['Cambodia drives on the right. Khmer script is curly, with flat rice fields all around.'],
-  'Mongolia': ['Mongolia: huge treeless grassland and Cyrillic signs.'],
-  'Kyrgyzstan': ['Kyrgyzstan: tall snowy mountains and Cyrillic signs.'],
-  'Israel': ['Israeli signs show Hebrew, Arabic and English.'],
-  'Jordan': ['Jordan: dry desert, Arabic and English signs, and sand-coloured stone buildings.'],
-  'UAE': ['The UAE: desert, huge modern highways and Arabic and English signs.'],
-  'Singapore': ['Singapore drives on the left. Very tidy, tall housing blocks and lots of trees.'],
-  'Hong Kong': ['Hong Kong drives on the left. Tall towers with Chinese and English signs.'],
-  'South Africa': ['South Africa drives on the left, with wide dry open land.'],
-  'Kenya': ['Kenya drives on the left. Red soil, and yellow plates on the back of cars.'],
-  'Nigeria': ['Nigeria drives on the right. English signs and very busy roads.'],
-  'Ghana': ['Ghana drives on the right. English signs and red-brown dirt roads.'],
-  'Senegal': ['Senegal drives on the right. French signs and sandy roads.'],
-  'Botswana': ['Botswana drives on the left. Flat dry bush and very few people.'],
-  'Uganda': ['Uganda drives on the left. Lush green hills and red dirt roads.'],
-  'Tunisia': ['Tunisia: Arabic and French signs, and white buildings with blue doors.'],
+  'USA West': [...US_CLUES, ['Desert, big mountains and wide open sky are typical of the US West.', ['emoji', '🌵⛰️']]],
+  'USA Central': [...US_CLUES, ['Flat farmland and tall grain elevators point to the Great Plains.', ['emoji', '🌾🚜']]],
+  'USA East': [...US_CLUES, ['Thick leafy forest and old brick towns are typical of the US East.', ['emoji', '🌳🧱']]],
+  'Hawaii': [['Black volcanic rock, palm trees and US-style signs mean Hawaii.', ['emoji', '🌋🌴']], ['Hawaiian street names are full of vowels, like Kalanianaʻole.', ['script', 'Kalanianaʻole']]],
+  'Canada': [['Canada looks a lot like the US, but speed signs are in km/h.', ['kmh', 100]], ['In Quebec, signs are in French and stop signs say ARRÊT.', ['stop', 'ARRÊT']], ['Endless evergreen forest plus km/h signs is a strong Canada hint.', ['emoji', '🌲🌲🍁']]],
+  'Mexico': [['Mexico has lots of topes, big speed bumps, and signs in Spanish.', ['diamond', 'TOPE']], ['Bright painted walls and Spanish shop signs are common in Mexican towns.', ['emoji', '🏘️🌮']]],
+  'Guatemala': [['Colourful "chicken buses", volcanoes and Spanish signs point to Guatemala.', ['emoji', '🚌🌋']]],
+  'Puerto Rico': [['Puerto Rico mixes US-style roads with Spanish signs.', ['stop', 'PARE']], ['In Puerto Rico, distances are in km but speed limits are in mph.', ['mph', 45]]],
+  'Colombia': [['Colombia: steep green mountains, Spanish signs and yellow licence plates.', ['plate', '#f5c400', '#111', 'none', 'ABC 123']]],
+  'Ecuador': [['Ecuador sits right on the equator. Look for the Andes and Spanish signs.', ['emoji', '🏔️🌎']]],
+  'Peru': [['Peru has a dry desert coast and the high Andes. Mud-brick homes are common.', ['emoji', '🏜️🏔️']]],
+  'Bolivia': [['Bolivia has high, flat, dry plains called the Altiplano. It has no coast.', ['emoji', '🏔️🦙']]],
+  'Brazil': [['Brazil speaks Portuguese, not Spanish. Watch for words like "rua" and "avenida".', ['script', 'Rua São João']], ['Red dirt roads are a strong Brazil hint.', ['emoji', '🛣️🟫']], ['Newer Brazilian plates are white with a blue band on top.', ['plate', '#fff', '#111', 'top', 'BRA2E19']]],
+  'Uruguay': [['Uruguay is small and very flat, with grassy farmland and Spanish signs.', ['emoji', '🐄🌾']]],
+  'Argentina': [['Argentina has the flat pampas and the dry, windy south called Patagonia.', ['emoji', '🐎🌬️']], ['Argentine plates are white with a blue band on top.', ['plate', '#fff', '#111', 'top', 'AB 123 CD']]],
+  'Chile': [['Chile is long and thin, with the Andes always on one side.', ['emoji', '🏔️🌊']]],
+  'UK': [['The UK drives on the left and uses miles.', ['drive', 'L']], ['UK cars have white plates on the front and yellow plates on the back.', ['plate', '#f7d117', '#111', 'none', 'AB12 CDE']]],
+  'Ireland': [['Ireland drives on the left, but speed signs are in km/h.', ['kmh', 80]], ['Irish signs show Irish and English, and warning signs are yellow diamonds.', ['script', 'Baile Átha Cliath']]],
+  'France': [['French plates are white with blue strips on both sides.', ['plate', '#fff', '#111', 'both', 'AB-123-CD']], ['French roadside posts are white with a black stripe and a red reflector.', ['bollard']]],
+  'Spain': [['Spain: dry hills, olive groves in the south and signs in Spanish.', ['emoji', '🫒☀️']], ['Spanish towns often have white or cream houses with clay roofs.', ['emoji', '🏘️🌞']]],
+  'Portugal': [['Portuguese words like "rua" look a bit like Spanish, but spelled differently.', ['script', 'Rua da Praça']], ['Portugal has lots of white houses with orange roofs.', ['emoji', '🏠🟧']]],
+  'Italy': [['Italian plates are white with blue strips on both sides.', ['plate', '#fff', '#111', 'both', 'AB 123 CD']], ['Italian towns sit on hills with old stone buildings and terracotta roofs.', ['emoji', '🏰🍝']]],
+  'Germany': [['Every German village has a yellow sign with its name at the edge of town.', ['town', 'Neustadt']], ['German words are long and use letters like ß and ü.', ['script', 'Straße · Müller']]],
+  'Netherlands': [['The Netherlands is very flat, with canals and bike paths everywhere.', ['emoji', '🚲🌷']], ['Dutch licence plates are yellow.', ['plate', '#f7d117', '#111', 'eu', 'AB-123-C']]],
+  'Belgium': [['Belgian plates are white with red letters.', ['plate', '#fff', '#c8102e', 'eu', '1-ABC-123']], ['Belgian signs are in Dutch in the north and French in the south.', ['script', 'Brussel · Bruxelles']]],
+  'Switzerland': [['Switzerland: big mountains, tidy towns and signs in German, French or Italian.', ['emoji', '🏔️🧀']]],
+  'Austria': [['Austria: the Alps, German signs and red-white-red flags.', ['emoji', '⛰️🎿']]],
+  'Poland': [['Polish uses letters like ł, ż and ś.', ['script', 'Łódź · Gdańsk']]],
+  'Czechia': [['Czech uses letters like ř and ě that no other language has.', ['script', 'Plzeň · Řeka']]],
+  'Hungary': [['Hungarian words are long with accents like ő and ű.', ['script', 'Győr · Hűvös']]],
+  'Romania': [['Romanian uses letters like ș and ț. Horse carts still show up in villages.', ['script', 'Iași · Brașov']]],
+  'Bulgaria': [['Bulgaria writes in the Cyrillic alphabet, like Russian.', ['script', 'София']]],
+  'Greece': [['Greek signs use the Greek alphabet, often with English below.', ['script', 'Αθήνα']]],
+  'Croatia': [['Croatia: rocky coast, red roofs and letters like č and š.', ['script', 'Split · Šibenik']]],
+  'Slovenia': [['Slovenia: green hills, the Alps and letters like č, š and ž.', ['script', 'Ljubljana · Žalec']]],
+  'Serbia': [['Serbia mixes Cyrillic and Latin letters on its signs.', ['script', 'Београд Beograd']]],
+  'Norway': [['Norway: fjords, steep mountains and yellow center lines.', ['lines', '#f5c518']]],
+  'Sweden': [['Red wooden houses and forest are classic Sweden. Look for å, ä and ö.', ['script', 'Göteborg · Åre']]],
+  'Finland': [['Finland is endless forest and lakes. Finnish words have double letters like "aa".', ['script', 'Jyväskylä']]],
+  'Denmark': [['Denmark is flat farmland. Danish uses the letters æ and ø.', ['script', 'Køge · Ærø']]],
+  'Estonia': [['Estonia is flat and forested. Estonian uses the letter õ.', ['script', 'Põltsamaa']]],
+  'Latvia': [['Latvian marks long vowels with a line on top, like ā and ē.', ['script', 'Rēzekne · Cēsis']]],
+  'Lithuania': [['Lithuanian uses letters with little tails, like ą and ų.', ['script', 'Šiaulių gatvė']]],
+  'Iceland': [['Iceland has almost no trees, just moss on lava rock. Look for þ and ð.', ['script', 'Þingvellir']]],
+  'Turkey': [['Turkish uses letters like ğ and ş. Mosques with tall minarets are common.', ['script', 'Muğla · Şile']]],
+  'Russia': [['Russia: Cyrillic signs and long straight roads through birch forest.', ['script', 'Москва']]],
+  'Japan': [['Japan drives on the left.', ['drive', 'L']], ['Japan has black-and-yellow striped poles and lots of overhead wires.', ['pole']], ['Tiny boxy "kei" cars with yellow plates are a Japan giveaway.', ['plate', '#f2d23c', '#111', 'none', '品川 580']]],
+  'South Korea': [['Korean letters are circles and lines grouped into little blocks.', ['script', '서울']]],
+  'Taiwan': [['Taiwan: Chinese characters, scooters everywhere and driving on the right.', ['script', '台北']]],
+  'Thailand': [['Thailand drives on the left. Thai script has lots of little loops.', ['script', 'สวัสดี']]],
+  'Malaysia': [['Malaysia drives on the left. Signs are in Malay with normal Latin letters.', ['script', 'Jalan Besar']], ['Malaysian plates are black with white letters.', ['plate', '#111', '#fff', 'none', 'WXY 1234']]],
+  'Indonesia': [['Indonesia drives on the left. Black plates and lots of motorbikes.', ['plate', '#111', '#fff', 'none', 'B 1234 XY']]],
+  'Philippines': [['The Philippines: colourful jeepneys and English or Filipino signs.', ['emoji', '🚐🎨']]],
+  'India': [['India drives on the left. Busy roads, tuk-tuks and Hindi or other scripts.', ['script', 'नमस्ते']]],
+  'Sri Lanka': [['Sri Lanka drives on the left. Sinhala script is very round and curly.', ['script', 'ආයුබෝවන්']]],
+  'Bangladesh': [['Bangladesh drives on the left. Bengali letters hang from a flat top line.', ['script', 'ঢাকা']]],
+  'Cambodia': [['Cambodia drives on the right. Khmer script is curly, with flat rice fields all around.', ['script', 'សួស្តី']]],
+  'Mongolia': [['Mongolia: huge treeless grassland and Cyrillic signs.', ['script', 'Улаанбаатар']]],
+  'Kyrgyzstan': [['Kyrgyzstan: tall snowy mountains and Cyrillic signs.', ['script', 'Бишкек']]],
+  'Israel': [['Israeli signs show Hebrew, Arabic and English.', ['script', 'שלום']]],
+  'Jordan': [['Jordan: dry desert, Arabic and English signs, and sand-coloured stone buildings.', ['script', 'عمّان']]],
+  'UAE': [['The UAE: desert, huge modern highways and Arabic and English signs.', ['script', 'دبي']]],
+  'Singapore': [['Singapore drives on the left. Very tidy, tall housing blocks and lots of trees.', ['drive', 'L']]],
+  'Hong Kong': [['Hong Kong drives on the left. Tall towers with Chinese and English signs.', ['script', '香港']]],
+  'South Africa': [['South Africa drives on the left, with wide dry open land.', ['drive', 'L']]],
+  'Kenya': [['Kenya drives on the left. Red soil, and yellow plates on the back of cars.', ['plate', '#f7d117', '#111', 'none', 'KDA 123A']]],
+  'Nigeria': [['Nigeria drives on the right. English signs and very busy roads.', ['drive', 'R']]],
+  'Ghana': [['Ghana drives on the right. English signs and red-brown dirt roads.', ['drive', 'R']]],
+  'Senegal': [['Senegal drives on the right. French signs and sandy roads.', ['emoji', '🏖️🚐']]],
+  'Botswana': [['Botswana drives on the left. Flat dry bush and very few people.', ['drive', 'L']]],
+  'Uganda': [['Uganda drives on the left. Lush green hills and red dirt roads.', ['drive', 'L']]],
+  'Tunisia': [['Tunisia: Arabic and French signs, and white buildings with blue doors.', ['emoji', '🏠🚪']]],
   'Australia (East)': AU_CLUES,
   'Australia (West)': AU_CLUES,
-  'New Zealand': ['New Zealand drives on the left. Green hills, sheep and tall tree ferns.'],
-  'Puget Sound': ['Puget Sound: water and ferries all around, plus tall evergreen trees.'],
-  'Western Washington': ['West of the Cascades it rains a lot, so the forest is dark, mossy and evergreen.'],
-  'Eastern Washington': ['East of the Cascades it is dry: wheat fields and rolling brown hills.']
+  'New Zealand': [['New Zealand drives on the left. Green hills, sheep and tall tree ferns.', ['emoji', '🐑🌿']]],
+  'Puget Sound': [['Puget Sound: water and ferries all around, plus tall evergreen trees.', ['emoji', '⛴️🌲']]],
+  'Western Washington': [['West of the Cascades it rains a lot, so the forest is dark, mossy and evergreen.', ['emoji', '🌧️🌲']]],
+  'Eastern Washington': [['East of the Cascades it is dry: wheat fields and rolling brown hills.', ['emoji', '🌾☀️']]]
 };
+// Flag shown on the clue card (flagcdn.com, no key). Washington regions get the state flag.
+function clueFlag(region) {
+  if (/Washington|Puget/.test(region)) return 'us-wa';
+  return { 'Puerto Rico': 'pr', 'Hong Kong': 'hk' }[region] || REGION_ISO[region] || '';
+}
+// Small drawings for the clue card, 160×110 SVG.
+function clueArt(v) {
+  const k = v && v[0], E = s => esc(String(s));
+  const svg = body => `<svg viewBox="0 0 160 110" width="160" height="110" aria-hidden="true">${body}</svg>`;
+  const txt = (x, y, s, size, fill, w = 700, font = 'system-ui,sans-serif') => `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle" font-family="${font}" font-size="${size}" font-weight="${w}" fill="${fill}">${E(s)}</text>`;
+  if (k === 'drive') {
+    const L = v[1] === 'L', cx = L ? 62 : 98;
+    return svg(`<rect x="40" y="0" width="80" height="110" fill="#3a3f4b"/><rect x="38" y="0" width="3" height="110" fill="#e9ecf2"/><rect x="119" y="0" width="3" height="110" fill="#e9ecf2"/>
+      ${[0, 1, 2, 3].map(i => `<rect x="78.5" y="${4 + i * 28}" width="3" height="16" fill="#e9ecf2"/>`).join('')}
+      <rect x="${cx - 11}" y="40" width="22" height="36" rx="6" fill="#e4b343"/><rect x="${cx - 8}" y="46" width="16" height="9" rx="2" fill="#1a1300" opacity=".55"/>
+      <path d="M${cx} 22 l9 12 h-18z" fill="#e4b343"/>${txt(L ? 20 : 140, 55, L ? 'LEFT' : 'RIGHT', 13, '#e4b343')}`);
+  }
+  if (k === 'lines') return svg(`<path d="M60 0 L100 0 L150 110 L10 110Z" fill="#3a3f4b"/><path d="M62 0 L14 110" stroke="#fff" stroke-width="3"/><path d="M98 0 L146 110" stroke="#fff" stroke-width="3"/>
+      <path d="M79 0 L77 110 M81 0 L83 110" stroke="${E(v[1])}" stroke-width="3"/>`);
+  if (k === 'plate') {
+    const [, bg, fg, band, s] = v, blue = '#003399';
+    const left = band === 'eu' || band === 'both' ? `<rect x="10" y="30" width="16" height="50" rx="3" fill="${blue}"/><circle cx="18" cy="44" r="4" fill="none" stroke="#ffcc00" stroke-width="1.5" stroke-dasharray="1.5 1.5"/>` : '';
+    const right = band === 'both' ? `<rect x="134" y="30" width="16" height="50" rx="3" fill="${blue}"/>` : '';
+    const top = band === 'top' ? `<rect x="10" y="30" width="140" height="12" rx="3" fill="${blue}"/>` : '';
+    const x0 = left ? 88 : right ? 80 : 80;
+    return svg(`<rect x="10" y="30" width="140" height="50" rx="6" fill="${E(bg)}" stroke="#111" stroke-width="2"/>${left}${right}${top}${txt(band === 'eu' ? 88 : x0, band === 'top' ? 62 : 56, s, String(s).length > 8 ? 17 : 21, fg, 800, 'Arial Narrow,Arial,sans-serif')}`);
+  }
+  if (k === 'script') { const s = String(v[1]); return svg(`<rect x="4" y="18" width="152" height="74" rx="10" fill="#1d5c3a" stroke="#e9ecf2" stroke-width="2.5"/>${txt(80, 56, s, s.length > 15 ? 14 : s.length > 11 ? 17 : s.length > 7 ? 21 : 28, '#fff', 700)}`); }
+  if (k === 'kmh') return svg(`<circle cx="80" cy="48" r="38" fill="#fff" stroke="#d0021b" stroke-width="9"/>${txt(80, 50, v[1], 30, '#111', 800)}${txt(80, 101, 'km/h', 13, '#e9ecf2', 600)}`);
+  if (k === 'mph') return svg(`<rect x="46" y="4" width="68" height="94" rx="6" fill="#fff" stroke="#111" stroke-width="3"/>${txt(80, 24, 'SPEED', 12, '#111', 800)}${txt(80, 39, 'LIMIT', 12, '#111', 800)}${txt(80, 70, v[1], 32, '#111', 800)}${txt(80, 106, 'mph', 11, '#e9ecf2', 600)}`);
+  if (k === 'stop') { const p = [...Array(8)].map((_, i) => { const a = Math.PI / 8 + i * Math.PI / 4; return (80 + 46 * Math.cos(a)).toFixed(1) + ',' + (55 + 46 * Math.sin(a)).toFixed(1); }).join(' ');
+    return svg(`<polygon points="${p}" fill="#c8102e" stroke="#fff" stroke-width="3"/>${txt(80, 56, v[1], 20, '#fff', 800)}`); }
+  if (k === 'diamond') return svg(`<rect x="45" y="20" width="70" height="70" rx="6" transform="rotate(45 80 55)" fill="#f7c600" stroke="#111" stroke-width="3"/>${txt(80, 57, v[1], String(v[1]).length > 2 ? 16 : 34, '#111', 800)}`);
+  if (k === 'town') return svg(`<rect x="8" y="28" width="144" height="54" rx="4" fill="#f7d117" stroke="#111" stroke-width="3"/><rect x="14" y="34" width="132" height="42" rx="2" fill="none" stroke="#111" stroke-width="1.5"/>${txt(80, 56, v[1], 22, '#111', 800)}`);
+  if (k === 'green') return svg(`<rect x="6" y="22" width="148" height="66" rx="8" fill="#0b6b3a" stroke="#fff" stroke-width="3"/>${txt(80, 46, v[1], 18, '#fff', 800)}<path d="M80 62 v18 M72 70 l8 -9 l8 9" stroke="#fff" stroke-width="3.5" fill="none"/>`);
+  if (k === 'pole') return svg(`<defs><pattern id="clueStripe" width="20" height="20" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="20" fill="#111"/><rect x="10" width="10" height="20" fill="#f7c600"/></pattern></defs>
+      <path d="M0 14 Q80 4 160 16 M0 22 Q80 12 160 24" stroke="#8b93a7" stroke-width="1.2" fill="none"/><rect x="70" y="8" width="20" height="102" fill="#9aa0ab"/><rect x="70" y="60" width="20" height="50" fill="url(#clueStripe)"/>`);
+  if (k === 'bollard') return svg(`<path d="M66 108 V30 Q80 18 94 30 V108Z" fill="#fff" stroke="#111" stroke-width="2"/><path d="M66 56 L94 44 V54 L66 66Z" fill="#111"/><rect x="75" y="30" width="10" height="7" rx="1.5" fill="#d0021b"/>`);
+  if (k === 'emoji') return svg(txt(80, 58, v[1], 46, '#fff', 400, 'Apple Color Emoji,Segoe UI Emoji,Noto Color Emoji,sans-serif'));
+  return '';
+}
 let clueTimer = 0, clueFor = null;
 function hideClue() { clearTimeout(clueTimer); clueFor = null; const c = $('#clueCard'); if (c) c.classList.remove('on'); }
 function showClue(r) {
@@ -430,9 +484,12 @@ function showClue(r) {
   const key = r.pano || r.region;
   if (clueFor === key) return;   // already showing (or closed) for this round
   hideClue(); clueFor = key;
-  $('#clueT').textContent = '💡 Spotting clue · ' + r.region;
-  $('#clueTx').textContent = list[hash(key) % list.length];
-  clueTimer = setTimeout(() => $('#clueCard').classList.add('on'), 400);
+  const [text, pic] = list[hash(key) % list.length], flag = clueFlag(r.region);
+  $('#clueT').innerHTML = (flag ? `<img class="cf" src="https://flagcdn.com/w40/${flag}.png" alt="" onerror="this.remove()">` : '') + '💡 Spotting clue · ' + esc(r.region);
+  $('#clueTx').textContent = text;
+  $('#clueArt').innerHTML = clueArt(pic);
+  // wait for the reveal sounds to finish, then slide in with a soft chime
+  clueTimer = setTimeout(() => { $('#clueCard').classList.add('on'); Snd.play('clue'); }, 1500);
 }
 
 // ---------- helpers ----------
@@ -595,6 +652,7 @@ const Snd = (() => {
     reveal(d, t) { noise(d, t, 0.7, 0.12, 300, 1, 0.4, 4000); [72, 76, 79, 84].forEach((m, i) => pluck(d, m, t + 0.6 + i * 0.02, 0.08)); },
     great(d, t) { [67, 72, 76, 79, 84, 88].forEach((m, i) => pluck(d, m, t + i * 0.08, 0.14)); tone(d, mt(88), t + 0.45, 1.6, { v: 0.04, a: 0.05, type: 'triangle' }); },
     far(d, t) { tone(d, mt(55), t, 0.9, { to: mt(48), v: 0.18, type: 'triangle' }); tone(d, mt(43), t + 0.05, 1, { v: 0.12 }); },
+    clue(d, t) { pluck(d, 84, t, 0.06); pluck(d, 91, t + 0.12, 0.05); },   // soft two-note chime when a spotting clue appears
     tick(d, t, last) { tone(d, last ? 600 : 1100, t, 0.08, { v: 0.12, a: 0.003, type: 'triangle' }); }
   };
   function play(name, delay = 0, arg) { if (!settings.sfx || !C || C.state !== 'running') return; FX[name](fx, C.currentTime + 0.02 + delay, arg); }
