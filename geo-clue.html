@@ -875,9 +875,23 @@ function renderBoard() {
     body += b.top.length ? b.top.map(e => row(e, isMe(e))).join('') : '<div class="lbMsg">No scores yet. Be the first!</div>';
     if (me && me.rank && !b.top.some(isMe)) body += '<div class="lbSep"></div>' + row(me, true);
   }
-  el.innerHTML = '<div class="optsTitle">🏆 Leaderboard</div><div class="lbTabs">' + tabs.map(([k, n]) => `<button data-t="${k}" class="${k === boardTab ? 'on' : ''}">${n}</button>`).join('') + '</div>' + body;
+  // today's daily is done but never posted because no name is set: ask for one right here
+  const g = LS.get('gc:g:' + dateKey(new Date()), null);
+  const ask = !settings.name && g && g.mode === 'daily' && g.phase === 'final' && LS.get('gc:lbsent', '') !== g.key;
+  const typed = $('#hbName') ? $('#hbName').value : '';
+  const askHtml = ask ? `<div class="lbMsg">Add your name to post today's ${g.rounds.reduce((a, r) => a + (r.pts || 0), 0).toLocaleString()} pts</div><div class="lbPost"><input id="hbName" maxlength="24" placeholder="Your name for the leaderboard" autocomplete="off"><button id="hbPost" class="primary">Post</button></div>` : '';
+  el.innerHTML = '<div class="optsTitle">🏆 Leaderboard</div>' + askHtml + '<div class="lbTabs">' + tabs.map(([k, n]) => `<button data-t="${k}" class="${k === boardTab ? 'on' : ''}">${n}</button>`).join('') + '</div>' + body;
+  if (ask) { $('#hbName').value = typed; $('#hbName').onkeydown = e => { if (e.key === 'Enter') $('#hbPost').click(); }; }
 }
 $('#hBoard').onclick = e => {
+  if (e.target.id === 'hbPost') {
+    const v = $('#hbName').value.trim().slice(0, 24);
+    if (!v) { toast('Enter a name'); return; }
+    settings.name = v; saveSettings();
+    const g = LS.get('gc:g:' + dateKey(new Date()), null);
+    renderBoard(); submitBoard(g).then(ok => { if (!ok) toast('Leaderboard unavailable right now'); loadBoard(); });
+    return;
+  }
   const t = e.target.closest && e.target.closest('button[data-t]');
   if (t) { boardTab = t.dataset.t; renderBoard(); }
 };

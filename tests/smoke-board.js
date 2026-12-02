@@ -248,6 +248,18 @@ async function pageTests() {
   check('home board shows <b>Bo</b> as text', txt(B.d, '#hBoard').includes('<b>Bo</b>'), txt(B.d, '#hBoard'));
   check('no <b> element inside #hBoard', !B.d.querySelector('#hBoard b'));
 
+  console.log('--- page: no name, skipped final panel, posts from home ---');
+  const D = browser({});
+  await sleep(100);
+  check('home: no name box before playing', !D.d.querySelector('#hbName'));
+  await playDaily(D);
+  D.d.querySelector('#homeBtn').click(); await sleep(100);
+  check('home board shows name box for unposted daily', !!D.d.querySelector('#hbName') && !!D.d.querySelector('#hbPost'), txt(D.d, '#hBoard'));
+  check('nothing submitted yet', D.log.posts.length === 0, D.log.posts.length);
+  if (D.d.querySelector('#hbName')) { D.d.querySelector('#hbName').value = 'Dee'; D.d.querySelector('#hbPost').click(); } await sleep(150);
+  check('one submit from home with typed name', D.log.posts.length === 1 && D.log.posts[0].name === 'Dee', D.log.posts);
+  check('name box gone, Dee on the board', !D.d.querySelector('#hbName') && /Dee/.test(txt(D.d, '#hBoard')), txt(D.d, '#hBoard'));
+
   console.log('--- page: board unavailable (503) ---');
   const C = browser({ name: 'Cy', board503: true });
   await sleep(100);
