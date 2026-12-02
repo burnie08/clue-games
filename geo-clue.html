@@ -148,12 +148,12 @@ nav button.on{background:var(--accent);color:#1a1300}
 .lbTabs{display:flex;gap:4px;margin-bottom:8px}
 .lbTabs button{flex:1;padding:6px 4px;font-size:13px;background:var(--bg)}
 .lbTabs button.on{background:var(--accent);color:#1a1300;font-weight:700}
-.lbRow{display:flex;gap:8px;padding:5px 6px;border-radius:8px;font-size:14px;align-items:baseline}
+.lbRow{display:flex;gap:8px;padding:5px 6px;border-radius:8px;font-size:14px;align-items:center}
 .lbRow.me{background:#ffffff14;font-weight:700}
 .lbRow .lbRank{width:28px;color:var(--muted);flex:none}
 .lbRow .lbName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lbRow .lbScore{flex:none}.lbRow small{color:var(--muted);font-weight:400}
-.badge{flex:none;vertical-align:middle}.badge .f{fill:#99D9D9;stroke:none}.rankTag{display:inline-flex;align-items:center;gap:3px}.rtStars{font-size:11px}
+.badge{flex:none;vertical-align:middle}.badge .f{fill:#99D9D9;stroke:none}.rankTag{display:inline-flex;align-items:center;gap:4px;vertical-align:middle}.lbName .dots{margin-left:6px;vertical-align:middle}.lbName .badge{margin-right:2px}.rtStars{font-size:13px}
 .rankCard{display:flex;align-items:center;gap:12px;background:var(--panel);border-radius:12px;padding:10px 14px;margin-bottom:12px}
 .rcHow{display:inline-block;margin-top:4px;font-size:12px;color:var(--accent)}
 .rcName{font-weight:700;font-size:17px}.rcNext,.rcStars{font-size:13px;color:var(--muted);margin-top:2px}.rcStars{color:var(--text)}
@@ -1159,12 +1159,12 @@ function renderBoard() {
     let row;
     if (isLive) row = (e, you) => {
       const r = rankOf(e.rp), crown = e.crown ? '👑 ' : '', st = starsText(Math.max(0, +e.stars || 0));
-      const nm = `${crown}${badgeSvg(r.i, 16)} ${esc(e.name)}${you ? ' (you)' : ''}${st ? ' <span class="rtStars">' + st + '</span>' : ''}`;
+      const nm = `${crown}${badgeSvg(r.i, 32)} ${esc(e.name)}${you ? ' (you)' : ''}${st ? ' <span class="rtStars">' + st + '</span>' : ''}`;
       const right = all ? `${(+e.score || 0).toLocaleString()} <small>pts</small>` : `<small>· </small>${+e.wins || 0} <small>${+e.wins === 1 ? 'win' : 'wins'}</small>`;
       const sub = all ? ` <small>${r.name}</small>${stepDots(r)}` : '';
       return `<div class="lbRow${you ? ' me' : ''}"><span class="lbRank">${e.rank}.</span><span class="lbName">${nm}${sub}</span><span class="lbScore">${right}</span></div>`;
     };
-    else row = (e, you) => `<div class="lbRow${you ? ' me' : ''}"><span class="lbRank">${e.rank}.</span><span class="lbName">${e.rp !== undefined ? rankTag(e, 16) + ' ' : ''}${esc(e.name)}${you ? ' (you)' : ''}</span><span class="lbScore">${(+e.score || 0).toLocaleString()} <small>${all ? 'avg · ' + (e.games || 0) + ' games' : 'pts'}</small></span></div>`;
+    else row = (e, you) => `<div class="lbRow${you ? ' me' : ''}"><span class="lbRank">${e.rank}.</span><span class="lbName">${e.rp !== undefined ? rankTag(e, 32) + ' ' : ''}${esc(e.name)}${you ? ' (you)' : ''}</span><span class="lbScore">${(+e.score || 0).toLocaleString()} <small>${all ? 'avg · ' + (e.games || 0) + ' games' : 'pts'}</small></span></div>`;
     const isMe = e => me && me.rank === e.rank && me.name === e.name;
     body = '';
     if (!isLive && all && !(me && me.rank)) body += `<div class="lbMsg">Play ${b.min || 10} dailies to join (${me ? me.games : 0}/${b.min || 10})</div>`;
@@ -1250,7 +1250,7 @@ function badgeSvg(i, size) {
 function rankTag(o, size) {
   o = o || {};
   const st = starsText(Math.max(0, +o.stars || 0));
-  return `<span class="rankTag">${o.crown ? '👑' : ''}${badgeSvg(rankOf(o.rp).i, size || 18)}${st ? `<span class="rtStars">${st}</span>` : ''}</span>`;
+  return `<span class="rankTag">${o.crown ? '👑' : ''}${badgeSvg(rankOf(o.rp).i, size || 30)}${st ? `<span class="rtStars">${st}</span>` : ''}</span>`;
 }
 function stepDots(r) {
   if (r.cost === null) return '';
