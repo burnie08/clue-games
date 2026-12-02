@@ -209,10 +209,64 @@ const starsOf = pid => { const h = db.get('gc:rk:stars') || {}; return pid in h 
       if (c[0] === 'ZMSCORE' && !broke) { broke = true; return { error: 'boom' }; }
       return { result: realRun(c) };
     }) });
-    c = await playGame(four());
-    room = roomOf(c);
-    check('room final with ranked.skip error', room.state === 'final' && room.ranked && room.ranked.skip === 'error', room.ranked);
-    global.fetch = async (u, o) => ({ ok: true, json: async () => JSON.parse(o.body).map(c => ({ result: realRun(c) })) });
+    try {
+      c = await playGame(four());
+      room = roomOf(c);
+      check('room final with ranked.skip error', room.state === 'final' && room.ranked && room.ranked.skip === 'error', room.ranked);
+    } finally {
+      global.fetch = async (u, o) => ({ ok: true, json: async () => JSON.parse(o.body).map(c => ({ result: realRun(c) })) });
+    }
+  }
+
+  console.log('--- final room save fails once after awarding: next retry still finishes, no double award ---');
+  db.clear();
+  {
+    const realRun = run; let failNext = false, failed = false;
+    global.fetch = async (u, o) => ({ ok: true, json: async () => JSON.parse(o.body).map(c => {
+      if (failNext && !failed && c[0] === 'SET' && /^gc:room:[A-Z0-9]+$/.test(c[1]) && String(c[2]).includes('"final"')) { failed = true; return { error: 'boom' }; }
+      return { result: realRun(c) };
+    }) });
+    try {
+      const ps = four(), host = ps[0];
+      let rr = await callApi({ action: 'create', id: host.sid, name: host.name, pid: host.pid, settings: { game: 'geo' }, rounds: ROUNDS });
+      const c3 = rr.j.code;
+      for (const p of ps.slice(1)) await callApi({ action: 'join', code: c3, id: p.sid, name: p.name, pid: p.pid, game: 'geo' });
+      await callApi({ action: 'start', code: c3, id: host.sid });
+      for (let round = 0; round < 5; round++) {
+        for (const p of ps) await callApi({ action: 'guess', code: c3, id: p.sid, round, pts: p.pts });
+        if (round < 4) await callApi({ action: 'next', code: c3, id: host.sid });
+      }
+      failNext = true;
+      rr = await callApi({ action: 'next', code: c3, id: host.sid });
+      check('first final next fails (500), room still in play', failed && rr.status === 500 && roomOf(c3).state === 'play', [rr.status, roomOf(c3).state]);
+      check('points already awarded once', ptsOf(A) === 3 && starsOf(A) === 1, [ptsOf(A), starsOf(A)]);
+      rr = await callApi({ action: 'next', code: c3, id: host.sid });
+      const rm = roomOf(c3);
+      check('retry next: room final with the same ranked', rr.status === 200 && rm.state === 'final' && rm.ranked && rm.ranked.n === 4 && rm.ranked.res[A].after === 3, rm.ranked);
+      check('retry next: no double award', ptsOf(A) === 3 && starsOf(A) === 1, [ptsOf(A), starsOf(A)]);
+      // a stale host write puts the room back to play: the next "next" restores final from the lock
+      db.set('gc:room:' + c3, JSON.stringify(Object.assign(roomOf(c3), { state: 'play', ranked: undefined })));
+      rr = await callApi({ action: 'next', code: c3, id: host.sid });
+      check('stale play overwritten: next restores final + ranked, no double award', roomOf(c3).state === 'final' && roomOf(c3).ranked && roomOf(c3).ranked.n === 4 && ptsOf(A) === 3 && starsOf(A) === 1, [roomOf(c3).state, ptsOf(A), starsOf(A)]);
+    } finally {
+      global.fetch = async (u, o) => ({ ok: true, json: async () => JSON.parse(o.body).map(c => ({ result: realRun(c) })) });
+    }
+  }
+  console.log('--- lock held by an in-progress award ("1"): next does not save ---');
+  db.clear();
+  {
+    const ps = four(), host = ps[0];
+    let rr = await callApi({ action: 'create', id: host.sid, name: host.name, pid: host.pid, settings: { game: 'geo' }, rounds: ROUNDS });
+    const c4 = rr.j.code;
+    for (const p of ps.slice(1)) await callApi({ action: 'join', code: c4, id: p.sid, name: p.name, pid: p.pid, game: 'geo' });
+    await callApi({ action: 'start', code: c4, id: host.sid });
+    for (let round = 0; round < 5; round++) {
+      for (const p of ps) await callApi({ action: 'guess', code: c4, id: p.sid, round, pts: p.pts });
+      if (round < 4) await callApi({ action: 'next', code: c4, id: host.sid });
+    }
+    db.set('gc:room:' + c4 + ':r', '1');
+    rr = await callApi({ action: 'next', code: c4, id: host.sid });
+    check('mid-award lock: ok, room untouched, no points', rr.status === 200 && roomOf(c4).state === 'play' && ptsOf(A) === undefined, [rr.status, roomOf(c4).state]);
   }
 
   console.log('--- get on a fresh db (no gc:rk keys) ---');

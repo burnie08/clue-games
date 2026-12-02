@@ -44,7 +44,9 @@ const saveRoom = room => redis([['SET', 'gc:room:' + room.code, JSON.stringify(r
 const playerJson = (name, pid) => JSON.stringify(PID_RE.test(pid || '') ? { name, pid } : { name });
 
 // A Geo Clue room just finished: hand out rank points, stars and the crown, once.
-// Sets room.ranked. Returns false if another request already did it (the caller then must not save the room).
+// Sets room.ranked. The lock key gc:room:CODE:r holds "1" while awarding, then the ranked JSON. If the lock is already
+// taken and holds the JSON (an earlier request awarded but its room save failed or was overwritten), that result is reused
+// so the room can still be saved as final. Returns false only while another request is mid-award (caller must not save).
 async function awardGame(room, data) {
   if ((room.settings.game || 'geo') !== 'geo') return true;
   // one entry per device (pid) that made at least one guess; two tabs on one device keep the better total
@@ -61,8 +63,15 @@ async function awardGame(room, data) {
   }
   const list = Object.values(best), n = list.length;
   if (n < MIN_PLAYERS) { room.ranked = { skip: 'players', n }; return true; }
-  const [lock] = await redis([['SET', 'gc:room:' + room.code + ':r', '1', 'NX', 'EX', TTL]]);
-  if (lock !== 'OK') return false;
+  const LK = 'gc:room:' + room.code + ':r';
+  const [lock] = await redis([['SET', LK, '1', 'NX', 'EX', TTL]]);
+  if (lock !== 'OK') {
+    const [done] = await redis([['GET', LK]]);
+    let ranked = null; try { ranked = done && done !== '1' ? JSON.parse(done) : null; } catch (e) {}
+    if (!ranked || typeof ranked !== 'object') return false;
+    room.ranked = ranked;
+    return true;
+  }
   const pids = list.map(p => p.pid);
   const [ptsArr, starsArr] = await redis([['ZMSCORE', 'gc:rk:pts', ...pids], ['HMGET', 'gc:rk:stars', ...pids]]);
   const placed = placePoints(list.map(p => ({ pid: p.pid, tot: p.tot })));
@@ -77,12 +86,13 @@ async function awardGame(room, data) {
       ['ZINCRBY', WK, weekScore(p.win ? 1 : 0, p.delta), p.pid], ['ZINCRBY', MO, weekScore(p.win ? 1 : 0, p.delta), p.pid]);
     if (p.win) { cmds.push(['HINCRBY', 'gc:rk:stars', p.pid, 1]); winners.push(p.pid); }
   }
-  cmds.push(['SET', 'gc:rk:crown', JSON.stringify({ pids: winners, names: winners.map(w => best[w].name), at: Date.now() })],
-    ['EXPIRE', WK, 70 * 86400], ['EXPIRE', MO, 400 * 86400]);
-  await redis(cmds);
   const sids = {};
   for (const [sid, p] of Object.entries(data.players)) if (p.pid && res[p.pid]) sids[sid] = p.pid;
-  room.ranked = { n, res, sids };
+  const ranked = { n, res, sids };
+  cmds.push(['SET', 'gc:rk:crown', JSON.stringify({ pids: winners, names: winners.map(w => best[w].name), at: Date.now() })],
+    ['EXPIRE', WK, 70 * 86400], ['EXPIRE', MO, 400 * 86400], ['SET', LK, JSON.stringify(ranked), 'EX', TTL]);
+  await redis(cmds);
+  room.ranked = ranked;
   return true;
 }
 
@@ -189,7 +199,7 @@ module.exports = async (req, res) => {
         let first = true;
         // a database hiccup while awarding must not leave the room stuck before the final screen
         try { first = await awardGame(room, data); } catch (e) { room.ranked = { skip: 'error', n: 0 }; }
-        if (!first) return res.status(200).json({ ok: true });   // another request already finished it
+        if (!first) return res.status(200).json({ ok: true });   // another request is handing out the points right now
       } else Object.assign(room, { round: room.round + 1, startedAt: Date.now() });
     } else if (action === 'endround') {
       room.forceEnd = room.round;
