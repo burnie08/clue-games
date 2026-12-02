@@ -57,7 +57,7 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 - Daily game only (Unlimited, challenges and live rooms never count). Home screen panel with Week / Month / All-time tabs; top 10 plus your own row if lower.
 - Week = Monday start, ranked by total points; month = same by total; all-time = average per daily, only with 10+ dailies.
 - Redis keys `gc:lb:*`: `day:DATE` (one score per device per day), `w:MONDAY`, `m:YYYY-MM`, `tot`, `cnt`, `avg`, `names`.
-- Device id in `localStorage` `gc:pid`; `gc:lbsent` = last daily date already posted. Name comes from ⚙ Settings, or is asked for on the final daily screen.
+- Device id in `localStorage` `gc:pid`; `gc:lbsent` = last daily date already posted. Name comes from ⚙ Settings, or is asked for on the final daily screen (and in the home board if today's daily was never posted).
 - Casual anti-cheat only: date within a day of server UTC date, points whole number 0 to 25,000, one score per device per date. Week/month follow the player's local date (page sends `d`; server accepts it within a day of UTC, else uses UTC).
 - Scores are not cheat-proof: anyone can post up to 25,000 under new ids. To clean bad entries, ZREM/HDEL that pid from the `gc:lb:*` keys in the Upstash console; add a per-IP rate limit if abuse happens.
 
