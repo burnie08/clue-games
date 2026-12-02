@@ -25,6 +25,7 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 | `api/room.js` | Vercel function: live rooms for all three Street View games (`settings.game` = `geo` / `ntt` / `hh` says which page a room belongs to), stored in Upstash Redis |
 | `api/tmdb.js` | Vercel function: passes Reel Clue's TMDB lookups through using `TMDB_KEY`, so players need no key and the key stays hidden. Only allows configuration, discover/search movie and movie/ID |
 | `api/usage.js` | Vercel function: shared monthly Street View counter for all players (Redis key `gc:usage:YYYY-MM`, UTC month) |
+| `api/board.js` | Vercel function: Geo Clue daily leaderboard (week / month / all-time average), stored in Upstash Redis |
 | `tests/` | Smoke tests that run the games in a fake browser with fake APIs (see Testing) |
 
 ## How it's built
@@ -50,6 +51,15 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 - Google Maps is only loaded when a Geo Clue game starts (not on its home screen).
 - Geo Clue skips short isolated roads: `notIsolated()` looks for coverage 5 km away in 12 directions (metadata, free) and needs 2+ hits. If every try fails, it keeps the first spot found.
 - Upstash free plan: 500K commands/month. The usage counter adds ~1 command per Street View load and per home/settings view. Live rooms poll every 2s; a 4-player game uses roughly 2,500 commands.
+- Leaderboard: one board GET (~13 Redis commands) per home visit, at most once a minute (the page reuses the last load; a successful post forces a fresh one); each finished daily = 1 POST (~10 commands, once per device per day).
+
+## Geo Clue leaderboard
+- Daily game only (Unlimited, challenges and live rooms never count). Home screen panel with Week / Month / All-time tabs; top 10 plus your own row if lower.
+- Week = Monday start, ranked by total points; month = same by total; all-time = average per daily, only with 10+ dailies.
+- Redis keys `gc:lb:*`: `day:DATE` (one score per device per day), `w:MONDAY`, `m:YYYY-MM`, `tot`, `cnt`, `avg`, `names`.
+- Device id in `localStorage` `gc:pid`; `gc:lbsent` = last daily date already posted. Name comes from ⚙ Settings, or is asked for on the final daily screen.
+- Casual anti-cheat only: date within a day of server UTC date, points whole number 0 to 25,000, one score per device per date. Week/month follow the player's local date (page sends `d`; server accepts it within a day of UTC, else uses UTC).
+- Scores are not cheat-proof: anyone can post up to 25,000 under new ids. To clean bad entries, ZREM/HDEL that pid from the `gc:lb:*` keys in the Upstash console; add a per-IP rate limit if abuse happens.
 
 ## Geo Clue sound
 - `Snd` in `geo-clue.html`: a lo-fi loop (real notes from `data/lofi.js`, drums made in code) plays during a game and stops at home. Six effects made in code: pin drop, guess locked in, answer reveal, great guess (4,000+ pts), way off (under 1,000 or no guess), ticks in the last 5 seconds of a timer.
@@ -80,6 +90,7 @@ node smoke-ntt.js           # Name That Team solo
 node smoke-ntt-multi.js     # Name That Team challenge + live room
 node smoke-hh.js            # Hometown Heroes
 node smoke-chat.js          # Geo Clue live room chat
+node smoke-board.js         # Geo Clue leaderboard: api/board.js + home board / posting in the page
 ```
 These print what happened at each step. Read the output and check it makes sense. They fake TMDB/iTunes/Google/Redis, so they test the game logic, not the real services. After changing a game, also run a quick syntax check of its script.
 
