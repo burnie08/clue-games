@@ -248,7 +248,7 @@ async function pageTests() {
   console.log('--- page: named player plays the daily ---');
   const A = browser({ name: 'Ann' });
   await sleep(100);
-  check('home shows #hBoard with 3 tabs', !!A.d.querySelector('#hBoard') && A.d.querySelectorAll('#hBoard .lbTabs button').length === 3, txt(A.d, '#hBoard'));
+  check('home shows #hBoard with 3 tabs', !!A.d.querySelector('#hBoard') && A.d.querySelectorAll('#hBoard .lbTabs:not(.lbKind) button').length === 3, txt(A.d, '#hBoard'));
   await playDaily(A);
   const total = A.w.__t.g().rounds.reduce((a, r) => a + (r.pts || 0), 0);
   check('final panel says posted', /Posted to the leaderboard/.test(txt(A.d, '#resPanel')), txt(A.d, '#resPanel').slice(-120));
@@ -257,7 +257,7 @@ async function pageTests() {
   A.d.querySelector('#homeBtn').click(); await sleep(100);
   const getsAfterFirst = A.log.gets;
   check('home board shows Ann (you) in Week', /Ann/.test(txt(A.d, '#hBoard')) && /\(you\)/.test(txt(A.d, '#hBoard')), txt(A.d, '#hBoard'));
-  const tabs = A.d.querySelectorAll('#hBoard .lbTabs button');
+  const tabs = A.d.querySelectorAll('#hBoard .lbTabs:not(.lbKind) button');
   check('tab labels Week / Month / All-time', [...tabs].map(b => b.textContent).join('|') === 'Week|Month|All-time', [...tabs].map(b => b.textContent));
   if (tabs[2]) tabs[2].click(); await sleep(30);
   check('All-time tab says Play 10 dailies to join (1/10)', /Play 10 dailies to join \(1\/10\)/.test(txt(A.d, '#hBoard')), txt(A.d, '#hBoard'));

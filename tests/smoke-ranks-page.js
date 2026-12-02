@@ -53,6 +53,7 @@ function browser() {
   check('Satellite: no "pts to" line', /Satellite/.test(card()) && !/pts to/.test(card()), card());
   check('no page errors', b.errors.length === 0, b.errors);
   await liveSection();
+  await boardSection();
   console.log(fails ? `\n${fails} FAILED` : '\nAll passed'); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error('ERR', e); process.exit(1); });
 
@@ -237,4 +238,60 @@ async function liveSection() {
   check('3-player room: no rank change shown', !r3.bs[0].d.querySelector('#resPanel .rkCh'));
   check('player names are escaped (no <i> element from a name)', !r3.bs[0].d.querySelector('#resPanel i') && p3.includes('Gus'));
   check('3-player room: no page errors', r3.bs.every(b => b.errors.length === 0), r3.bs.map(b => b.errors));
+}
+
+// ===================== Daily | Live leaderboard switch (Task 7) =====================
+function boardBrowser(opts) {
+  opts = opts || {};
+  const dom = new JSDOM(pageHtml, { runScripts: 'outside-only', url: 'https://clue-games.vercel.app/geo-clue.html' });
+  const w = dom.window, d = w.document;
+  w.HTMLMediaElement.prototype.load = () => {}; w.HTMLMediaElement.prototype.play = () => Promise.resolve(); w.HTMLMediaElement.prototype.pause = () => {};
+  w.requestAnimationFrame = () => 0; w.cancelAnimationFrame = () => {};
+  w.localStorage.setItem('gc:settings', JSON.stringify({ key: 'AIzaX', name: 'Sam' }));
+  if (opts.kind) w.localStorage.setItem('gc:lbkind', JSON.stringify(opts.kind));
+  const errors = []; w.addEventListener('error', e => errors.push(e.message));
+  const calls = { live: 0, daily: 0 };
+  const e = (rank, name, x) => Object.assign({ rank, name, rp: 34, stars: 0, crown: false }, x);
+  const liveJ = opts.emptyLive ? { week: { key: 'k', top: [], me: null }, month: { key: 'm', top: [], me: null }, all: { top: [], me: null }, mine: { pts: 0, stars: 0, crown: false } } : {
+    week: { key: 'k', top: [e(1, 'Sam', { wins: 2, pts: 7, stars: 3, crown: true }), e(2, '<b>Zed</b>', { wins: 1, pts: 3, rp: 0 })], me: null },
+    month: { key: 'm', top: [e(1, 'Sam', { wins: 2, pts: 7 })], me: null },
+    all: { top: [e(1, 'Sam', { score: 34, stars: 3, crown: true })], me: null },
+    mine: { pts: 34, stars: 7, crown: true } };
+  const dailyJ = { week: { key: 'k', top: [{ rank: 1, name: 'Ann', score: 20000, rp: 22, stars: 2, crown: false }, { rank: 2, name: 'Old', score: 100 }], me: null },
+    month: { key: 'm', top: [], me: null }, all: { top: [], me: null, min: 10 } };
+  w.fetch = async u => {
+    if (String(u).includes('api/board') && String(u).includes('live=1')) { calls.live++; if (opts.liveFail) return { ok: false, status: 503, json: async () => ({}) }; return { ok: true, status: 200, json: async () => liveJ }; }
+    if (String(u).includes('api/board')) { calls.daily++; return { ok: true, status: 200, json: async () => dailyJ }; }
+    return { ok: false, status: 503, json: async () => ({ error: 'nodb' }) };
+  };
+  w.eval(pageSrc);
+  return { w, d, errors, calls, txt: () => d.querySelector('#hBoard').textContent.replace(/\s+/g, ' ').trim() };
+}
+async function boardSection() {
+  console.log('--- Daily | Live switch ---');
+  let b = boardBrowser(); await sleep(150);
+  const kinds = () => [...b.d.querySelectorAll('#hBoard [data-k]')].map(x => x.textContent);
+  check('home shows a Daily | Live switch, Daily selected', kinds().join('|') === 'Daily|Live' && b.d.querySelector('#hBoard [data-k="daily"]').className.includes('on'), kinds());
+  check('daily row with rp has a badge, row without rp does not', /<svg/.test(b.d.querySelectorAll('#hBoard .lbRow')[0].innerHTML) && !/<svg/.test(b.d.querySelectorAll('#hBoard .lbRow')[1].innerHTML));
+  check('home loaded Live once (feeds the card)', b.calls.live === 1, b.calls);
+  check('#hRank shows the Live "mine" data (34 pts = Wayfinder, 🏆⭐⭐, 👑)', /Wayfinder/.test(b.d.querySelector('#hRank').textContent) && /🏆⭐⭐/.test(b.d.querySelector('#hRank').textContent) && /👑/.test(b.d.querySelector('#hRank').textContent), b.d.querySelector('#hRank').textContent);
+  b.d.querySelector('#hBoard [data-k="live"]').click(); await sleep(50);
+  check('clicking Live within 60 s does not refetch', b.calls.live === 1, b.calls);
+  let t = b.txt();
+  check('Week row: "1. 👑 <badge> Sam ⭐⭐⭐ · 2 wins" shape', /1\.👑 Sam ⭐⭐⭐· 2 wins/.test(t) && /<svg/.test(b.d.querySelector('#hBoard .lbRow').innerHTML) && /^1\.👑/.test(b.d.querySelector('#hBoard .lbRow').textContent.trim()), t);
+  check('names are escaped on the Live board', !b.d.querySelector('#hBoard .lbName b') && /<b>Zed<\/b>/.test(t), t);
+  b.d.querySelector('#hBoard [data-t="all"]').click(); await sleep(20);
+  t = b.txt();
+  check('All-time row: rank name, step dots and "34 pts"', /Wayfinder/.test(t) && /34 pts/.test(t) && b.d.querySelectorAll('#hBoard .lbRow .dot').length === 3, t);
+  check('Live: no "post your daily" prompt, no page errors', !b.d.querySelector('#hbName') && b.errors.length === 0, b.errors);
+  check('choice saved in gc:lbkind', JSON.parse(b.w.localStorage.getItem('gc:lbkind')) === 'live');
+
+  b = boardBrowser({ kind: 'live' }); await sleep(150);
+  check('reload remembers Live', b.d.querySelector('#hBoard [data-k="live"]').className.includes('on') && /2 wins/.test(b.txt()), b.txt());
+
+  b = boardBrowser({ kind: 'live', emptyLive: true }); await sleep(150);
+  check('empty Live list says "No live games yet."', /No live games yet\./.test(b.txt()) && /Tourist/.test(b.d.querySelector('#hRank').textContent) && !/NaN|undefined/.test(b.txt() + b.d.querySelector('#hRank').textContent), b.txt());
+
+  b = boardBrowser({ kind: 'live', liveFail: true }); await sleep(150);
+  check('Live GET failing: "Leaderboard unavailable", card keeps Tourist default', /Leaderboard unavailable/.test(b.txt()) && /Tourist/.test(b.d.querySelector('#hRank').textContent), b.txt());
 }
