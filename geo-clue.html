@@ -1483,6 +1483,53 @@ function standings(d, upto) {
     return { id, name: d.players[id].name, color: COLORS[i % COLORS.length], tot, per, me: id === sessId() };
   }).sort((a, b) => b.tot - a.tot);
 }
+// rank badge (+ stars, + crown) for a room player; nothing for players without a device id or rank data
+function roomTag(d, id) {
+  const p = (d.players[id] || {}).pid, rk = p && d.ranks && d.ranks[p];
+  if (!rk) return '';
+  const crown = !!(d.crown && Array.isArray(d.crown.pids) && d.crown.pids.includes(p));
+  return ' ' + rankTag({ rp: rk.pts, stars: rk.stars, crown });
+}
+// end-of-game awards: [{icon, title, names, detail}], skipping any nobody earned. Ties list everyone.
+function liveAwards(d) {
+  const ids = Object.keys(d.players || {}), rounds = (d.room && d.room.rounds) || [], out = [];
+  const name = id => d.players[id].name;
+  const add = (icon, title, list, detail) => { const u = [...new Set(list)]; if (u.length) out.push({ icon, title, names: u.map(name), detail }); };
+  const placed = [];   // guesses on the map with a real distance
+  for (const id of ids) for (let r = 0; r < ROUNDS; r++) {
+    const g = d.guesses[r + ':' + id];
+    if (g && g.lat != null && g.km != null && isFinite(+g.km)) placed.push({ id, r, g, km: +g.km });
+  }
+  if (placed.length) {
+    const min = Math.min(...placed.map(x => x.km)), best = placed.filter(x => x.km === min), R = rounds[best[0].r] || {};
+    const where = R.desc || R.region || '';
+    add('🎯', 'Sharpshooter', best.map(x => x.id), (where ? where + ' · ' : '') + fmtDist(min));
+  }
+  const avg = {};   // only guesses with a numeric time (older guesses have none)
+  for (const id of ids) {
+    const ts = placed.filter(x => x.id === id && typeof x.g.t === 'number' && isFinite(x.g.t)).map(x => x.g.t);
+    if (ts.length) avg[id] = ts.reduce((a, b) => a + b, 0) / ts.length;
+  }
+  const fast = Object.keys(avg);
+  if (fast.length) { const m = Math.min(...fast.map(id => avg[id])); add('⚡', 'Quick Draw', fast.filter(id => avg[id] === m), `avg ${(m / 1000).toFixed(1)} s`); }
+  if (placed.length) {
+    const max = Math.max(...placed.map(x => x.km));
+    add('🧭', 'Lost Tourist', placed.filter(x => x.km === max).map(x => x.id), `${fmtDist(max)} off`);
+  }
+  const s0 = standings(d, 0).map(x => x.id), s4 = standings(d, ROUNDS - 1).map(x => x.id);
+  const up = {}; ids.forEach(id => { up[id] = s0.indexOf(id) - s4.indexOf(id); });
+  const most = ids.length ? Math.max(...ids.map(id => up[id])) : 0;
+  if (most >= 2) add('📈', 'Comeback Kid', ids.filter(id => up[id] === most), `up ${most} places`);
+  const perf = {};
+  for (const id of ids) for (let r = 0; r < ROUNDS; r++) { const g = d.guesses[r + ':' + id]; if (g && g.pts === 5000) perf[id] = (perf[id] || 0) + 1; }
+  const pids = Object.keys(perf);
+  if (pids.length) {
+    const counts = [...new Set(pids.map(id => perf[id]))], n = counts[0];
+    if (counts.length === 1) add('💯', 'Perfect', pids, `${n} perfect round${n > 1 ? 's' : ''}`);
+    else out.push({ icon: '💯', title: 'Perfect', names: pids.map(id => `${name(id)} ×${perf[id]}`), detail: 'perfect rounds' });
+  }
+  return out;
+}
 function pin(pos, color, label) {
   return new G.Marker({ map, position: pos, label: label ? { text: label, color: '#111', fontWeight: '700', fontSize: '11px' } : undefined,
     icon: { path: G.SymbolPath.CIRCLE, scale: 9, fillColor: color, fillOpacity: 1, strokeColor: '#000', strokeWeight: 1.5 } });
@@ -1516,7 +1563,7 @@ function showLiveResult(d) {
     <div class="sub">This round</div>
     <div class="rounds">${rows.map(x => `<div${x.me ? ' class="me"' : ''}><span><span style="color:${x.color}">●</span> ${esc(x.name)}${x.me ? ' (you)' : ''}</span><span>${x.g && x.g.km != null ? fmtDist(x.g.km) : 'no guess'} · <b>${((x.g || {}).pts || 0).toLocaleString()}</b></span></div>`).join('')}</div>
     <div class="sub">Total after round ${r + 1}</div>
-    <div class="rounds">${standings(d, r).map((x, i) => `<div${x.me ? ' class="me"' : ''}><span>${i + 1}. ${esc(x.name)}${x.me ? ' (you)' : ''}</span><b>${x.tot.toLocaleString()}</b></div>`).join('')}</div>
+    <div class="rounds">${standings(d, r).map((x, i) => `<div${x.me ? ' class="me"' : ''}><span>${i + 1}. ${esc(x.name)}${roomTag(d, x.id)}${x.me ? ' (you)' : ''}</span><b>${x.tot.toLocaleString()}</b></div>`).join('')}</div>
     <div class="btns">${isHost() ? `<button class="primary" id="liveNext">${last ? 'Show final results' : 'Next round →'}</button>` : '<span class="help">Waiting for the host to continue…</span>'}</div>`;
   $('#resPanel').classList.add('on', 'big');
   showClue(R);
@@ -1534,18 +1581,36 @@ function showLiveFinal(d) {
   const b = new G.LatLngBounds(); game.rounds.forEach((r, i) => drawRoundOnMap(r, i, b)); map.fitBounds(b, 60);
   const st = standings(d, ROUNDS - 1);
   hideClue();
+  // rank change: room.ranked is saved together with state 'final', so it is in this same d
+  const rk = d.room.ranked || null, res = rk && rk.res && typeof rk.res === 'object' ? rk.res : null, sids = (rk && rk.sids) || {};
+  const crownPids = d.crown && Array.isArray(d.crown.pids) ? d.crown.pids : [];
+  const entry = id => { const p = sids[id]; return res && p && res[p] ? { p, e: res[p] } : null; };
+  const rankCell = id => {
+    const x = entry(id); if (!x) return '';
+    const ch = Math.round((+x.e.after || 0) - (+x.e.before || 0));   // after the floor, not the raw delta
+    return ` ${rankTag({ rp: x.e.after, crown: crownPids.includes(x.p) })} <span class="rkCh">${ch > 0 ? '+' + ch : ch < 0 ? '−' + -ch : '0'}</span>${x.e.win ? ' +⭐' : ''}`;
+  };
+  const mine = entry(sessId());
+  let rankHtml = '';
+  if (mine && rankOf(mine.e.after).i > rankOf(mine.e.before).i) {
+    const nr = rankOf(mine.e.after);
+    rankHtml = `<div class="promo" style="text-align:center;margin:6px 0 10px"><span class="flipIn" style="display:inline-block">${badgeSvg(nr.i, 64)}</span><div>Promoted to <b>${esc(nr.name)}</b></div></div>`;
+  } else if (rk && rk.skip === 'players') rankHtml = '<p class="help">Needs 4+ players to count toward ranks.</p>';
+  const awards = liveAwards(d), awardLine = a => `${a.icon} ${a.title} · ${a.names.join(', ')} · ${a.detail}`;
   $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:1px">Final results · Room ${esc(d.room.code)}</div>
-    <h2>🏆 ${esc(st[0] ? st[0].name : '')} wins!</h2>
-    <div class="rounds">${st.map((x, i) => `<div${x.me ? ' class="me"' : ''}><span>${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.'} <span style="color:${x.color}">●</span> ${esc(x.name)}${x.me ? ' (you)' : ''}
+    <h2>🏆 ${esc(st[0] ? st[0].name : '')} wins!</h2>${rankHtml}
+    <div class="rounds">${st.map((x, i) => `<div${x.me ? ' class="me"' : ''}><span>${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.'} <span style="color:${x.color}">●</span> ${esc(x.name)}${x.me ? ' (you)' : ''}${rankCell(x.id)}
       <span style="color:var(--muted);font-size:14px;font-weight:400"> ${x.per.map(v => (v / 1000).toFixed(1) + 'k').join(' · ')}</span></span><b>${x.tot.toLocaleString()}</b></div>`).join('')}</div>
+    ${awards.length ? `<div class="sub">Awards</div><div class="awards" style="font-size:14px;line-height:1.7">${awards.map(a => `<div>${esc(awardLine(a))}</div>`).join('')}</div>` : ''}
     <div class="btns"><button class="primary" id="liveCopy">Copy results</button><button id="liveHome">⌂ Back to home</button></div>`;
   $('#resPanel').classList.add('on', 'big');
-  $('#liveCopy').onclick = () => copy(`Geo Clue live room ${d.room.code}\n` + st.map((x, i) => `${i + 1}. ${x.name} — ${x.tot.toLocaleString()}`).join('\n'));
+  $('#liveCopy').onclick = () => copy(`Geo Clue live room ${d.room.code}\n` + st.map((x, i) => `${i + 1}. ${x.name} — ${x.tot.toLocaleString()}`).join('\n')
+    + (awards.length ? '\n\n' + awards.map(awardLine).join('\n') : ''));
   $('#liveHome').onclick = showHome;
 }
 function renderLobby(d) {
   const room = d.room, ids = Object.keys(d.players), host = room.hostId === sessId();
-  const sig = JSON.stringify([ids, ids.map(id => d.players[id].name), room.settings, room.hostId]);
+  const sig = JSON.stringify([ids, ids.map(id => d.players[id].name), room.settings, room.hostId, d.ranks || null, d.crown || null]);
   if (live.lobbySig === sig && $('#lobby').classList.contains('on')) return;
   live.lobbySig = sig;
   const opt = (list, val) => list.map(([k, n]) => `<option value="${k}" ${String(k) === String(val) ? 'selected' : ''}>${n}</option>`).join('');
@@ -1554,7 +1619,7 @@ function renderLobby(d) {
     <p class="tag" style="margin:0">Room code</p><div class="rcode">${esc(room.code)}</div>
     <div style="display:flex;gap:6px;margin:10px 0 16px"><input readonly value="${esc(link)}" id="lbLink"><button id="lbCopy">Copy invite</button></div>
     <div class="today" style="display:block"><b>Players (${ids.length}/10)</b>
-      <div class="rounds" style="margin:8px 0 0">${ids.map((id, i) => `<div><span><span style="color:${COLORS[i % COLORS.length]}">●</span> ${esc(d.players[id].name)}${id === room.hostId ? ' 👑' : ''}${id === sessId() ? ' (you)' : ''}</span></div>`).join('')}</div></div>
+      <div class="rounds" style="margin:8px 0 0">${ids.map((id, i) => `<div><span><span style="color:${COLORS[i % COLORS.length]}">●</span> ${esc(d.players[id].name)}${roomTag(d, id)}${id === room.hostId ? ' 👑' : ''}${id === sessId() ? ' (you)' : ''}</span></div>`).join('')}</div></div>
     ${host ? `<div class="grid2" style="text-align:left;margin:0 0 6px">
         <div><div class="help">Movement</div><select id="lbMove">${opt(Object.entries(MOVES), room.settings.move)}</select></div>
         <div><div class="help">Round timer</div><select id="lbTimer">${opt(LIVE_TIMERS.map(t => [t, timerName(t)]), room.settings.timer)}</select></div></div>
