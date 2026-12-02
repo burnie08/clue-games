@@ -260,6 +260,69 @@ function inShape(shape, lat, lng) {
   return inside;
 }
 
+// Region boxes spill into neighbours (the Canada box holds a lot of the northern US).
+// After a spot is found, its real country is looked up on the World Clue map (data/world.js,
+// loaded once when locations are picked) and spots in the wrong country are skipped.
+// Regions missing here (Puerto Rico, Hong Kong: not on that map) are not checked.
+const REGION_ISO = { 'USA West': 'us', 'USA Central': 'us', 'USA East': 'us', 'Hawaii': 'us', 'Puget Sound': 'us', 'Western Washington': 'us', 'Eastern Washington': 'us',
+  'Canada': 'ca', 'Mexico': 'mx', 'Guatemala': 'gt', 'Colombia': 'co', 'Ecuador': 'ec', 'Peru': 'pe', 'Bolivia': 'bo', 'Brazil': 'br', 'Uruguay': 'uy', 'Argentina': 'ar', 'Chile': 'cl',
+  'UK': 'gb', 'Ireland': 'ie', 'France': 'fr', 'Spain': 'es', 'Portugal': 'pt', 'Italy': 'it', 'Germany': 'de', 'Netherlands': 'nl', 'Belgium': 'be', 'Switzerland': 'ch',
+  'Austria': 'at', 'Poland': 'pl', 'Czechia': 'cz', 'Hungary': 'hu', 'Romania': 'ro', 'Bulgaria': 'bg', 'Greece': 'gr', 'Croatia': 'hr', 'Slovenia': 'si', 'Serbia': 'rs',
+  'Norway': 'no', 'Sweden': 'se', 'Finland': 'fi', 'Denmark': 'dk', 'Estonia': 'ee', 'Latvia': 'lv', 'Lithuania': 'lt', 'Iceland': 'is', 'Turkey': 'tr', 'Russia': 'ru',
+  'Japan': 'jp', 'South Korea': 'kr', 'Taiwan': 'tw', 'Thailand': 'th', 'Malaysia': 'my', 'Indonesia': 'id', 'Philippines': 'ph', 'India': 'in', 'Sri Lanka': 'lk',
+  'Bangladesh': 'bd', 'Cambodia': 'kh', 'Mongolia': 'mn', 'Kyrgyzstan': 'kg', 'Israel': 'il', 'Jordan': 'jo', 'UAE': 'ae', 'Singapore': 'sg',
+  'South Africa': 'za', 'Kenya': 'ke', 'Nigeria': 'ng', 'Ghana': 'gh', 'Senegal': 'sn', 'Botswana': 'bw', 'Uganda': 'ug', 'Tunisia': 'tn',
+  'Australia (East)': 'au', 'Australia (West)': 'au', 'New Zealand': 'nz' };
+let borders = null, bordersLoading = null, bordersFailed = false;   // { code: { box:[x0,y0,x1,y1], rings:[[[x,y]…]…] } }, map units: x=(lng+180)*20, y=(90-lat)*20
+function loadBorders() {
+  if (borders || bordersFailed) return Promise.resolve(borders);
+  return bordersLoading || (bordersLoading = new Promise(ok => {
+    const build = () => {
+      const W = window.WORLD; if (!W) return ok(null);
+      borders = {};
+      for (const k in W) {
+        if (k[0] === '_' || !W[k] || !W[k].d) continue;
+        const toks = W[k].d.match(/[MLlZz]|-?\d+(?:\.\d+)?/g) || [], rings = [], box = [1e9, 1e9, -1e9, -1e9];
+        let cur = null, x = 0, y = 0, cmd = 'M';
+        for (let i = 0; i < toks.length;) {
+          const t = toks[i];
+          if (/[MLlZz]/.test(t)) { cmd = t; i++; if (t === 'z' || t === 'Z') cur = null; continue; }
+          const a = +toks[i], b = +toks[i + 1]; i += 2;
+          if (cmd === 'M') { x = a; y = b; cur = [[x, y]]; rings.push(cur); cmd = 'L'; }
+          else { if (cmd === 'l') { x += a; y += b; } else { x = a; y = b; } if (!cur) { cur = [[x, y]]; rings.push(cur); } else cur.push([x, y]); }
+          box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y);
+        }
+        borders[k] = { box, rings };
+      }
+      ok(borders);
+    };
+    if (window.WORLD) return build();
+    const s = document.createElement('script'); s.src = 'data/world.js';
+    const t = setTimeout(() => { bordersFailed = true; ok(null); }, 8000);   // slow network: play without the check
+    s.onload = () => { clearTimeout(t); build(); }; s.onerror = () => { clearTimeout(t); bordersFailed = true; ok(null); };
+    document.head.appendChild(s);
+  }));
+}
+function inCountry(c, x, y) {
+  if (!c || x < c.box[0] || x > c.box[2] || y < c.box[1] || y > c.box[3]) return false;
+  let inside = false;
+  for (const r of c.rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const [xi, yi] = r[i], [xj, yj] = r[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+// true unless the spot is clearly inside a different country. A spot on no country at all
+// (coast roads, bridges: the outline is only roughly drawn) is kept.
+function rightCountry(region, lat, lng) {
+  const want = REGION_ISO[region];
+  if (!borders || !want || !borders[want]) return true;
+  const x = (lng + 180) * 20, y = (90 - lat) * 20;
+  if (inCountry(borders[want], x, y)) return true;
+  for (const k in borders) if (k !== want && inCountry(borders[k], x, y)) return false;
+  return true;
+}
+
 const PACKS = {
   world:    { name: 'World',    size: 14917, center: { lat: 20, lng: 0 },   zoom: 1, regions: [...R_USA, ...R_AMERICAS_OTHER, ...R_EUROPE, ...R_ASIA, ...R_AFRICA, ...R_OCEANIA] },
   usa:      { name: 'USA',      size: 5000,  center: { lat: 39, lng: -97 }, zoom: 3, regions: R_USA.filter(r => r[0] !== 'Hawaii') },
@@ -630,23 +693,26 @@ async function notIsolated(lat, lng) {
 }
 async function findLocation(rng, pack) {
   const P = PACKS[pack];
-  let fallback = null;   // first spot found, used only if every try is an isolated road
-  for (let i = 0; i < (P.shape ? 60 : 30); i++) {
+  let fallback = null, wrongFallback = null;   // used only if every try fails (isolated road / wrong country)
+  await loadBorders();
+  for (let i = 0; i < (P.shape ? 60 : 40); i++) {
     const r = weightedPick(P.regions, rng);
     const location = { lat: r[1] + rng() * (r[2] - r[1]), lng: r[3] + rng() * (r[4] - r[3]) };
     if (P.shape && !inShape(P.shape, location.lat, location.lng)) continue;   // free skip: point is outside the state
+    if (!rightCountry(r[0], location.lat, location.lng)) continue;            // free skip: point is in a neighbouring country
     const req = { location, radius: P.radius || 50000, preference: 'nearest' };
     if (G.StreetViewSource && G.StreetViewSource.GOOGLE) req.sources = [G.StreetViewSource.GOOGLE]; else req.source = 'outdoor';
     try {
       const { data } = await sv.getPanorama(req);
       if (data && data.location && data.location.pano && (!P.shape || inShape(P.shape, data.location.latLng.lat(), data.location.latLng.lng()))) {
         const spot = { pano: data.location.pano, lat: data.location.latLng.lat(), lng: data.location.latLng.lng(), desc: data.location.description || '', region: r[0], heading: Math.round(rng() * 360), guess: null, km: null, pts: null };
+        if (!rightCountry(r[0], spot.lat, spot.lng)) { if (!wrongFallback) wrongFallback = spot; continue; }   // nearest road crossed a border
         if (await notIsolated(spot.lat, spot.lng)) return spot;
         if (!fallback) fallback = spot;
       }
     } catch (e) { /* no coverage near this point — try another */ }
   }
-  if (fallback) return fallback;
+  if (fallback || wrongFallback) return fallback || wrongFallback;
   throw new Error('Could not find Street View coverage. Try again.');
 }
 
