@@ -6,6 +6,9 @@
 //        gc:room:CODE:p  → hash  playerId → {"name": "..."}
 //        gc:room:CODE:g  → hash  "round:playerId" → {"lat","lng","km","pts","pick"}
 //        gc:room:CODE:c  → hash  "time:playerId" → {"id","n","t","ts"}  (chat, max MAX_CHAT messages per room)
+//        gc:room:CODE:r  → "1" once a finished Geo Clue room has handed out rank points (one-time lock)
+// Ranks (Geo Clue only, lib/ranks.js): gc:rk:pts zset pid→points, gc:rk:stars hash pid→wins, gc:rk:names hash pid→name,
+//        gc:rk:crown JSON {pids,names,at} of the last counted winner(s), gc:rk:w:MONDAY / gc:rk:m:YYYY-MM zsets pid→weekScore
 
 const DB_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const DB_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -15,6 +18,8 @@ const ROUNDS = 5;
 const MAX_CHAT = 200;
 const GAMES = ['geo', 'ntt', 'hh'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const PID_RE = /^[a-z0-9]{16}$/;
+const { placePoints, applyDelta, weekScore, weekKey, iso, MIN_PLAYERS } = require('../lib/ranks.js');
 
 async function redis(commands) {
   const r = await fetch(DB_URL + '/pipeline', {
@@ -35,6 +40,65 @@ async function load(code) {
     chat: Object.values(hashToObj(chat)).sort((a, b) => a.ts - b.ts) };
 }
 const saveRoom = room => redis([['SET', 'gc:room:' + room.code, JSON.stringify(room), 'EX', TTL]]);
+// player JSON for the players hash: the device id (pid) is kept only when it looks right
+const playerJson = (name, pid) => JSON.stringify(PID_RE.test(pid || '') ? { name, pid } : { name });
+
+// A Geo Clue room just finished: hand out rank points, stars and the crown, once.
+// Sets room.ranked. Returns false if another request already did it (the caller then must not save the room).
+async function awardGame(room, data) {
+  if ((room.settings.game || 'geo') !== 'geo') return true;
+  // one entry per device (pid) that made at least one guess; two tabs on one device keep the better total
+  const tots = {};
+  for (const [field, g] of Object.entries(data.guesses)) {
+    const sid = field.slice(field.indexOf(':') + 1);
+    tots[sid] = (tots[sid] || 0) + (+g.pts || 0);
+  }
+  const best = {};
+  for (const [sid, tot] of Object.entries(tots)) {
+    const p = data.players[sid];
+    if (!p || !PID_RE.test(p.pid || '')) continue;
+    if (!best[p.pid] || tot > best[p.pid].tot) best[p.pid] = { pid: p.pid, tot, name: p.name };
+  }
+  const list = Object.values(best), n = list.length;
+  if (n < MIN_PLAYERS) { room.ranked = { skip: 'players', n }; return true; }
+  const [lock] = await redis([['SET', 'gc:room:' + room.code + ':r', '1', 'NX', 'EX', TTL]]);
+  if (lock !== 'OK') return false;
+  const pids = list.map(p => p.pid);
+  const [ptsArr, starsArr] = await redis([['ZMSCORE', 'gc:rk:pts', ...pids], ['HMGET', 'gc:rk:stars', ...pids]]);
+  const placed = placePoints(list.map(p => ({ pid: p.pid, tot: p.tot })));
+  const today = iso(new Date()), WK = 'gc:rk:w:' + weekKey(today), MO = 'gc:rk:m:' + today.slice(0, 7);
+  const res = {}, cmds = [], winners = [];
+  for (const p of placed) {
+    const i = pids.indexOf(p.pid), name = best[p.pid].name;
+    const before = Math.max(0, +(ptsArr || [])[i] || 0), after = applyDelta(before, p.delta);
+    const stars = (+(starsArr || [])[i] || 0) + (p.win ? 1 : 0);
+    res[p.pid] = { name, place: p.place, delta: p.delta, before, after, win: p.win, stars };
+    cmds.push(['ZADD', 'gc:rk:pts', after, p.pid], ['HSET', 'gc:rk:names', p.pid, name],
+      ['ZINCRBY', WK, weekScore(p.win ? 1 : 0, p.delta), p.pid], ['ZINCRBY', MO, weekScore(p.win ? 1 : 0, p.delta), p.pid]);
+    if (p.win) { cmds.push(['HINCRBY', 'gc:rk:stars', p.pid, 1]); winners.push(p.pid); }
+  }
+  cmds.push(['SET', 'gc:rk:crown', JSON.stringify({ pids: winners, names: winners.map(w => best[w].name), at: Date.now() })],
+    ['EXPIRE', WK, 70 * 86400], ['EXPIRE', MO, 400 * 86400]);
+  await redis(cmds);
+  const sids = {};
+  for (const [sid, p] of Object.entries(data.players)) if (p.pid && res[p.pid]) sids[sid] = p.pid;
+  room.ranked = { n, res, sids };
+  return true;
+}
+
+// Rank points + stars for the room's devices, and the current crown. Extras only: a failure here never breaks polling.
+async function ranksFor(room, players) {
+  if ((room.settings.game || 'geo') !== 'geo') return {};
+  const pids = [...new Set(Object.values(players).map(p => p.pid).filter(p => PID_RE.test(p || '')))];
+  if (!pids.length) return {};
+  try {
+    const [pts, stars, crown] = await redis([['ZMSCORE', 'gc:rk:pts', ...pids], ['HMGET', 'gc:rk:stars', ...pids], ['GET', 'gc:rk:crown']]);
+    const ranks = {};
+    pids.forEach((pid, i) => { ranks[pid] = { pts: +(pts || [])[i] || 0, stars: +(stars || [])[i] || 0 }; });
+    let c = null; try { c = crown ? JSON.parse(crown) : null; } catch (e) {}
+    return { ranks, crown: c };
+  } catch (e) { return {}; }
+}
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -62,7 +126,7 @@ module.exports = async (req, res) => {
         const RK = 'gc:room:' + room.code;
         const [ok] = await redis([['SET', RK, JSON.stringify(room), 'NX', 'EX', TTL]]);
         if (ok === 'OK') {
-          await redis([['HSET', RK + ':p', id, JSON.stringify({ name: clean(body.name, 24) || 'Host' })], ['EXPIRE', RK + ':p', TTL]]);
+          await redis([['HSET', RK + ':p', id, playerJson(clean(body.name, 24) || 'Host', body.pid)], ['EXPIRE', RK + ':p', TTL]]);
           return res.status(200).json({ code: room.code });
         }
       }
@@ -74,7 +138,7 @@ module.exports = async (req, res) => {
     const room = data.room;
     if (!room) return fail(404, 'Room not found. It may have expired.');
 
-    if (action === 'get') return res.status(200).json({ ...data, now: Date.now() });
+    if (action === 'get') return res.status(200).json({ ...data, ...(await ranksFor(room, data.players)), now: Date.now() });
 
     if (action === 'join') {
       if (!id) return fail(400, 'Bad request');
@@ -86,7 +150,7 @@ module.exports = async (req, res) => {
         if (room.state !== 'lobby') return fail(409, 'That game has already started.');
         if (Object.keys(data.players).length >= MAX_PLAYERS) return fail(409, `Room is full (max ${MAX_PLAYERS}).`);
       }
-      await redis([['HSET', K + ':p', id, JSON.stringify({ name: clean(body.name, 24) || 'Player' })], ['EXPIRE', K + ':p', TTL]]);
+      await redis([['HSET', K + ':p', id, playerJson(clean(body.name, 24) || 'Player', body.pid)], ['EXPIRE', K + ':p', TTL]]);
       return res.status(200).json({ ok: true, game });
     }
 
@@ -96,7 +160,7 @@ module.exports = async (req, res) => {
       if (!data.players[id]) return fail(403, 'Not in this room');
       const g = { pts: Math.max(0, Math.min(5000, Math.round(+body.pts || 0))), km: body.km == null ? null : +body.km,
         lat: body.lat == null ? null : +body.lat, lng: body.lng == null ? null : +body.lng,
-        pick: body.pick == null ? null : clean(body.pick, 40) };
+        pick: body.pick == null ? null : clean(body.pick, 40), t: Math.max(0, Date.now() - (room.startedAt || 0)) };
       await redis([['HSETNX', K + ':g', round + ':' + id, JSON.stringify(g)], ['EXPIRE', K + ':g', TTL]]);
       return res.status(200).json({ ok: true });
     }
@@ -119,8 +183,11 @@ module.exports = async (req, res) => {
       if (room.state !== 'lobby') return res.status(200).json({ ok: true });
       Object.assign(room, { state: 'play', round: 0, startedAt: Date.now() });
     } else if (action === 'next') {
-      if (room.round >= ROUNDS - 1) room.state = 'final';
-      else Object.assign(room, { round: room.round + 1, startedAt: Date.now() });
+      if (room.state === 'final') return res.status(200).json({ ok: true });
+      if (room.round >= ROUNDS - 1) {
+        room.state = 'final';
+        if (!(await awardGame(room, data))) return res.status(200).json({ ok: true });   // another request already finished it
+      } else Object.assign(room, { round: room.round + 1, startedAt: Date.now() });
     } else if (action === 'endround') {
       room.forceEnd = room.round;
     } else if (action === 'settings') {

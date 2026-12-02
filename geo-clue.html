@@ -1242,7 +1242,7 @@ function sessId() {   // per browser tab, survives reloads; lets two tabs be two
 const NODB_MSG = 'Live rooms need a free database. In Vercel open <b>clue-games → Storage → Create Database → Upstash for Redis</b> (free plan), connect it to this project, then redeploy.';
 async function api(action, extra = {}) {
   const r = await fetch('api/room', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(Object.assign({ action, code: live && live.code, id: sessId(), name: settings.name }, extra)) });
+    body: JSON.stringify(Object.assign({ action, code: live && live.code, id: sessId(), pid: pid(), name: settings.name }, extra)) });
   let j = {}; try { j = await r.json(); } catch (e) {}
   if (r.status === 503 && j.error === 'nodb') throw new Error('NODB');
   if (r.status === 404 && !j.error) throw new Error('Live rooms need the hosted site (they don\'t work from a file on your computer).');

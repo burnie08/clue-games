@@ -1,0 +1,212 @@
+// Smoke test: Geo Clue live-room ranks (api/room.js awarding points, stars and crown) against a fake Upstash.
+// Usage: cd tests && node smoke-ranks-room.js
+const path = require('path');
+const ROOT = path.join(__dirname, '..');
+const R = require(path.join(ROOT, 'lib', 'ranks.js'));
+let fails = 0;
+function check(label, ok, extra) { console.log((ok ? 'PASS ' : 'FAIL ') + label + (extra !== undefined ? '  -> ' + JSON.stringify(extra) : '')); if (!ok) fails++; }
+
+// ---- fake Upstash (pipeline REST) ----
+const db = new Map(); let cmds = 0;
+const hash = k => { let h = db.get(k); if (!h || typeof h !== 'object') { h = {}; db.set(k, h); } return h; };
+function run(c) {
+  cmds++; const [op, k, ...a] = c;
+  switch (op) {
+    case 'GET': return db.has(k) ? db.get(k) : null;
+    case 'SET': { if (a.includes('NX') && db.has(k)) return null; db.set(k, String(a[0])); return 'OK'; }
+    case 'HSET': { hash(k)[a[0]] = String(a[1]); return 1; }
+    case 'HSETNX': { const h = hash(k); if (a[0] in h) return 0; h[a[0]] = String(a[1]); return 1; }
+    case 'HGETALL': { const h = db.get(k) || {}; return Object.entries(h).flat(); }
+    case 'HMGET': { const h = db.get(k) || {}; return a.map(f => f in h ? String(h[f]) : null); }
+    case 'HINCRBY': { const h = hash(k); h[a[0]] = String((+h[a[0]] || 0) + (+a[1])); return +h[a[0]]; }
+    case 'ZADD': { hash(k)[a[1]] = +a[0]; return 1; }
+    case 'ZINCRBY': { const z = hash(k); z[a[1]] = (+z[a[1]] || 0) + (+a[0]); return String(z[a[1]]); }
+    case 'ZSCORE': { const z = db.get(k) || {}; return a[0] in z ? String(z[a[0]]) : null; }
+    case 'ZMSCORE': { const z = db.get(k) || {}; return a.map(m => m in z ? String(z[m]) : null); }
+    case 'EXPIRE': return 1;
+    default: throw new Error('cmd ' + op);
+  }
+}
+process.env.KV_REST_API_URL = 'https://fake.upstash'; process.env.KV_REST_API_TOKEN = 't';
+global.fetch = async (u, o) => ({ ok: true, json: async () => JSON.parse(o.body).map(c => ({ result: run(c) })) });
+const handler = require(path.join(ROOT, 'api', 'room.js'));
+function callApi(body) {
+  return new Promise(res => {
+    const r = { code: 200, setHeader() {}, status(c) { this.code = c; return this; }, json(j) { res({ status: this.code, j }); } };
+    handler({ method: 'POST', body, query: {} }, r);
+  });
+}
+
+const P = c => c.repeat(16); // 16-char pid
+const ROUNDS = Array.from({ length: 5 }, (_, i) => ({ pano: 'pano' + i, heading: 0, lat: 10 + i, lng: 20 + i, region: 'R', ans: 'x' }));
+const rkKeys = () => [...db.keys()].filter(k => k.startsWith('gc:rk:'));
+const roomOf = code => JSON.parse(db.get('gc:room:' + code));
+
+// players: [{sid, pid, name, pts (per round) or null = never guesses}]; first is host
+async function playGame(players, game = 'geo') {
+  const [host, ...rest] = players;
+  const body = { action: 'create', id: host.sid, name: host.name, settings: { game }, rounds: ROUNDS };
+  if (host.pid) body.pid = host.pid;
+  let r = await callApi(body);
+  const code = r.j.code;
+  for (const p of rest) {
+    const b = { action: 'join', code, id: p.sid, name: p.name, game };
+    if (p.pid) b.pid = p.pid;
+    r = await callApi(b);
+    if (!r.j.ok) console.log('join failed', p, r);
+  }
+  await callApi({ action: 'start', code, id: host.sid });
+  for (let round = 0; round < 5; round++) {
+    for (const p of players) if (p.pts != null) await callApi({ action: 'guess', code, id: p.sid, round, pts: p.pts, km: 1, lat: 1, lng: 1 });
+    await callApi({ action: 'next', code, id: host.sid });
+  }
+  return code;
+}
+const four = () => [
+  { sid: 'sessA', pid: P('a'), name: 'Alice', pts: 4000 },
+  { sid: 'sessB', pid: P('b'), name: 'Bob', pts: 3000 },
+  { sid: 'sessC', pid: P('c'), name: 'Cara', pts: 2000 },
+  { sid: 'sessD', pid: P('d'), name: 'Dan', pts: 1000 }
+];
+const ptsOf = pid => { const z = db.get('gc:rk:pts') || {}; return pid in z ? +z[pid] : undefined; };
+const starsOf = pid => { const h = db.get('gc:rk:stars') || {}; return pid in h ? +h[pid] : undefined; };
+
+(async () => {
+  const A = P('a'), B = P('b'), C = P('c'), D = P('d');
+  const week = 'gc:rk:w:' + R.weekKey(R.iso(new Date())), month = 'gc:rk:m:' + R.iso(new Date()).slice(0, 7);
+
+  console.log('--- counted 4-player game ---');
+  const code = await playGame(four());
+  let room = roomOf(code);
+  check('room is final', room.state === 'final', room.state);
+  check('ranked.n === 4', room.ranked && room.ranked.n === 4, room.ranked);
+  check('pts A3 B1 C0 D0', ptsOf(A) === 3 && ptsOf(B) === 1 && ptsOf(C) === 0 && ptsOf(D) === 0, db.get('gc:rk:pts'));
+  check('A stars 1, others none', starsOf(A) === 1 && !starsOf(B), db.get('gc:rk:stars'));
+  const crown = JSON.parse(db.get('gc:rk:crown') || 'null');
+  check('crown pids [A]', crown && JSON.stringify(crown.pids) === JSON.stringify([A]) && crown.names[0] === 'Alice' && typeof crown.at === 'number', crown);
+  check('week zset A = weekScore(1,3)', (db.get(week) || {})[A] === R.weekScore(1, 3), db.get(week));
+  check('month zset A = weekScore(1,3)', (db.get(month) || {})[A] === R.weekScore(1, 3), db.get(month));
+  check('names stored', (db.get('gc:rk:names') || {})[D] === 'Dan', db.get('gc:rk:names'));
+  const resA = room.ranked && room.ranked.res && room.ranked?.res?.[A];
+  check('res A = place1 +3 0->3 win stars1', resA && resA.name === 'Alice' && resA.place === 1 && resA.delta === 3 && resA.before === 0 && resA.after === 3 && resA.win === true && resA.stars === 1, resA);
+  const resD = room.ranked && room.ranked.res && room.ranked.res[D];
+  check('res D = place4 -1 0->0', resD && resD.place === 4 && resD.delta === -1 && resD.before === 0 && resD.after === 0 && resD.win === false, resD);
+  check('sids map sessions to pids', room.ranked && room.ranked.sids && room.ranked?.sids?.sessA === A && room.ranked?.sids?.sessD === D, room.ranked && room.ranked?.sids);
+
+  console.log('--- guess has t ---');
+  const g = JSON.parse((db.get('gc:room:' + code + ':g') || {})['0:sessA'] || '{}');
+  check('guess t is a number >= 0', typeof g.t === 'number' && g.t >= 0, g);
+  const pl = JSON.parse((db.get('gc:room:' + code + ':p') || {}).sessA || '{}');
+  check('player JSON has pid', pl.pid === A, pl);
+
+  console.log('--- get returns ranks + crown ---');
+  let r = await callApi({ action: 'get', code, id: 'sessA' });
+  check('get ok', r.status === 200, r.status);
+  check('ranks.A = 3 pts, 1 star', r.j.ranks && r.j.ranks[A] && r.j.ranks[A].pts === 3 && r.j.ranks[A].stars === 1, r.j.ranks);
+  check('ranks.D = 0 pts, 0 stars', r.j.ranks && r.j.ranks[D] && r.j.ranks[D].pts === 0 && r.j.ranks[D].stars === 0, r.j.ranks && r.j.ranks[D]);
+  check('crown.names[0] = Alice', r.j.crown && r.j.crown.names[0] === 'Alice', r.j.crown);
+
+  console.log('--- double next ---');
+  await callApi({ action: 'next', code, id: 'sessA' });
+  await callApi({ action: 'next', code, id: 'sessA' });
+  check('A still 3 pts, 1 star', ptsOf(A) === 3 && starsOf(A) === 1, [ptsOf(A), starsOf(A)]);
+  check('room still has ranked', roomOf(code).ranked && roomOf(code).ranked.n === 4);
+
+  console.log('--- racing next (lock already taken) ---');
+  db.clear();
+  {
+    const ps = four();
+    const host = ps[0];
+    let rr = await callApi({ action: 'create', id: host.sid, name: host.name, pid: host.pid, settings: { game: 'geo' }, rounds: ROUNDS });
+    const c2 = rr.j.code;
+    for (const p of ps.slice(1)) await callApi({ action: 'join', code: c2, id: p.sid, name: p.name, pid: p.pid, game: 'geo' });
+    await callApi({ action: 'start', code: c2, id: host.sid });
+    for (let round = 0; round < 5; round++) {
+      for (const p of ps) await callApi({ action: 'guess', code: c2, id: p.sid, round, pts: p.pts });
+      if (round < 4) await callApi({ action: 'next', code: c2, id: host.sid });
+    }
+    // two final nexts at the same time
+    await Promise.all([callApi({ action: 'next', code: c2, id: host.sid }), callApi({ action: 'next', code: c2, id: host.sid })]);
+    check('race: A 3 pts, 1 star', ptsOf(A) === 3 && starsOf(A) === 1, [ptsOf(A), starsOf(A)]);
+    check('race: room final with ranked', roomOf(c2).state === 'final' && roomOf(c2).ranked && roomOf(c2).ranked.n === 4, roomOf(c2).ranked);
+  }
+
+  console.log("--- 3 players don't count ---");
+  db.clear();
+  let c = await playGame(four().slice(0, 3));
+  room = roomOf(c);
+  check('ranked.skip === players, n 3', room.ranked && room.ranked.skip === 'players' && room.ranked.n === 3, room.ranked);
+  check('no gc:rk:pts', !db.has('gc:rk:pts'), rkKeys());
+
+  console.log('--- two tabs one device ---');
+  db.clear();
+  {
+    const ps = four(); ps[1].pid = A; // Bob's tab is on Alice's device
+    c = await playGame(ps);
+    room = roomOf(c);
+    check('skip players, n 3', room.ranked && room.ranked.skip === 'players' && room.ranked.n === 3, room.ranked);
+    check('no points written', !db.has('gc:rk:pts'), rkKeys());
+  }
+
+  console.log('--- two tabs one device, 5 tabs = 4 devices: scored once with best total ---');
+  db.clear();
+  {
+    const ps = four(); ps.push({ sid: 'sessA2', pid: A, name: 'Alice tab 2', pts: 500 });
+    ps[3].pts = 4500; // Dan wins, Alice's best tab (4000) second
+    c = await playGame(ps);
+    room = roomOf(c);
+    check('ranked.n === 4', room.ranked && room.ranked.n === 4, room.ranked);
+    check('A scored once at place 2 (+1) with name Alice', room.ranked?.res?.[A] && room.ranked?.res?.[A].place === 2 && room.ranked?.res?.[A].name === 'Alice' && ptsOf(A) === 1, room.ranked?.res?.[A]);
+    check('both of A\'s tabs map to A', room.ranked?.sids?.sessA === A && room.ranked?.sids?.sessA2 === A, room.ranked?.sids);
+  }
+
+  console.log('--- no pid ---');
+  db.clear();
+  {
+    const ps = four(); delete ps[2].pid;
+    c = await playGame(ps);
+    room = roomOf(c);
+    check('skip players, n 3', room.ranked && room.ranked.skip === 'players' && room.ranked.n === 3, room.ranked);
+    const pl2 = JSON.parse(db.get('gc:room:' + c + ':p').sessC);
+    check('no pid stored for C', !('pid' in pl2), pl2);
+  }
+  console.log('--- bad pid ignored ---');
+  db.clear();
+  {
+    const ps = four(); ps[2].pid = 'BAD PID!'; ps[3].pid = 'short';
+    c = await playGame(ps);
+    room = roomOf(c);
+    check('bad pids not stored -> skip, n 2', room.ranked && room.ranked.skip === 'players' && room.ranked.n === 2, room.ranked);
+  }
+  console.log('--- 5 pids, 1 never guesses + 1 without pid among 6 tabs ---');
+  db.clear();
+  {
+    const ps = four();
+    ps.push({ sid: 'sessE', pid: P('e'), name: 'Eve', pts: null });
+    ps.push({ sid: 'sessF', name: 'Old page', pts: 4900 }); // no pid: plays but gets nothing
+    c = await playGame(ps);
+    room = roomOf(c);
+    check('non-guesser ignored: ranked.n === 4', room.ranked && room.ranked.n === 4, room.ranked);
+    check('E absent from res', room.ranked && room.ranked.res && !(P('e') in room.ranked.res));
+    check('A still wins (pid-less player ignored)', room.ranked?.res?.[A].win === true && ptsOf(A) === 3, room.ranked?.res?.[A]);
+    check('E no points', ptsOf(P('e')) === undefined);
+  }
+
+  console.log('--- ntt room ---');
+  db.clear();
+  c = await playGame(four(), 'ntt');
+  room = roomOf(c);
+  check('ntt: final, no ranked', room.state === 'final' && room.ranked === undefined, room.ranked);
+  check('ntt: no gc:rk:* keys', rkKeys().length === 0, rkKeys());
+  r = await callApi({ action: 'get', code: c, id: 'sessA' });
+  check('ntt get ok, no rk keys made', r.status === 200 && rkKeys().length === 0, r.status);
+
+  console.log('--- get on a fresh db (no gc:rk keys) ---');
+  db.clear();
+  r = await callApi({ action: 'create', id: 'sessA', name: 'Alice', pid: A, settings: { game: 'geo' }, rounds: ROUNDS });
+  r = await callApi({ action: 'get', code: r.j.code, id: 'sessA' });
+  check('fresh get: ranks A = 0/0, crown null', r.status === 200 && r.j.ranks && r.j.ranks[A].pts === 0 && r.j.ranks[A].stars === 0 && r.j.crown === null, r.j.ranks);
+
+  console.log(fails ? `\n${fails} CHECK(S) FAILED` : '\nALL CHECKS PASSED');
+  process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
