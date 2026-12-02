@@ -1619,7 +1619,7 @@ function renderLobby(d) {
     <p class="tag" style="margin:0">Room code</p><div class="rcode">${esc(room.code)}</div>
     <div style="display:flex;gap:6px;margin:10px 0 16px"><input readonly value="${esc(link)}" id="lbLink"><button id="lbCopy">Copy invite</button></div>
     <div class="today" style="display:block"><b>Players (${ids.length}/10)</b>
-      <div class="rounds" style="margin:8px 0 0">${ids.map((id, i) => `<div><span><span style="color:${COLORS[i % COLORS.length]}">●</span> ${esc(d.players[id].name)}${roomTag(d, id)}${id === room.hostId ? ' 👑' : ''}${id === sessId() ? ' (you)' : ''}</span></div>`).join('')}</div></div>
+      <div class="rounds" style="margin:8px 0 0">${ids.map((id, i) => `<div><span><span style="color:${COLORS[i % COLORS.length]}">●</span> ${esc(d.players[id].name)}${roomTag(d, id)}${id === room.hostId ? '<span class="help"> · host</span>' : ''}${id === sessId() ? ' (you)' : ''}</span></div>`).join('')}</div></div>
     ${host ? `<div class="grid2" style="text-align:left;margin:0 0 6px">
         <div><div class="help">Movement</div><select id="lbMove">${opt(Object.entries(MOVES), room.settings.move)}</select></div>
         <div><div class="help">Round timer</div><select id="lbTimer">${opt(LIVE_TIMERS.map(t => [t, timerName(t)]), room.settings.timer)}</select></div></div>

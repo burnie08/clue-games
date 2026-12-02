@@ -166,6 +166,7 @@ async function liveSection() {
   });
   const A = bs[0];
   check('lobby rows show an <svg badge', lobbyRows.every(rows => rows.length === 4 && rows.every(h => h.includes('<svg'))), lobbyRows[0][0] && lobbyRows[0][0].slice(0, 120));
+  check('lobby: host row says "host", no 👑 (nobody holds the crown yet)', lobbyRows.every(rows => /· host/.test(rows[0]) && !rows[0].includes('👑') && rows.slice(1).every(h => !/host/.test(h) && !h.includes('👑'))), lobbyRows[0]);
   check('round result totals show badges', (resultRows.match(/<svg/g) || []).length === 4);
   console.log('      final (Ann view):', A.panel().slice(0, 300));
   const ch = el => el && el.querySelector('.rkCh') ? el.querySelector('.rkCh').textContent.trim() : null;
@@ -207,8 +208,10 @@ async function liveSection() {
   }
 
   console.log('--- live room: 3 players ---');
+  db.set('gc:rk:crown', JSON.stringify({ pids: [PIDS.E], names: ['Eve'], at: 1 }));   // the host holds the crown
   const r3 = await playRoom([['Eve', PIDS.E, [1, 1, 1, 1, 1]], ['Fay', PIDS.F, [2, 2, 2, 2, 2]], ['<i>Gus</i>', PIDS.G, [3, 3, 3, 3, 3]]]);
   const p3 = r3.bs[0].panel();
+  check('lobby: crowned host shows 👑 and "host"; others neither', r3.lobbyRows.every(rows => rows[0].includes('👑') && /· host/.test(rows[0]) && rows.slice(1).every(h => !h.includes('👑') && !/host/.test(h))), r3.lobbyRows[0]);
   check('3-player room: "Needs 4+ players to count toward ranks."', p3.includes('Needs 4+ players to count toward ranks.'), p3.slice(0, 200));
   check('3-player room: no rank change shown', !r3.bs[0].d.querySelector('#resPanel .rkCh'));
   check('player names are escaped (no <i> element from a name)', !r3.bs[0].d.querySelector('#resPanel i') && p3.includes('Gus'));
