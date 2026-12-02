@@ -37,8 +37,8 @@ const clean = (s, n) => String(s || '').replace(/[<>]/g, '').trim().slice(0, n);
 
 async function load(code) {
   const K = 'gc:room:' + code;
-  const [room, players, guesses, chat] = await redis([['GET', K], ['HGETALL', K + ':p'], ['HGETALL', K + ':g'], ['HGETALL', K + ':c']]);
-  return { room: room ? JSON.parse(room) : null, players: hashToObj(players), guesses: hashToObj(guesses),
+  const [room, players, guesses, chat, seen] = await redis([['GET', K], ['HGETALL', K + ':p'], ['HGETALL', K + ':g'], ['HGETALL', K + ':c'], ['GET', K + ':h']]);
+  return { hostSeen: +seen || 0, room: room ? JSON.parse(room) : null, players: hashToObj(players), guesses: hashToObj(guesses),
     chat: Object.values(hashToObj(chat)).sort((a, b) => a.ts - b.ts) };
 }
 const saveRoom = room => redis([['SET', 'gc:room:' + room.code, JSON.stringify(room), 'EX', TTL]]);
@@ -128,7 +128,7 @@ module.exports = async (req, res) => {
       const s = body.settings || {}, rounds = Array.isArray(body.rounds) ? body.rounds.slice(0, ROUNDS) : [];
       if (!id || rounds.length !== ROUNDS) return fail(400, 'Bad request');
       const room = {
-        hostId: id, state: 'lobby', round: 0, startedAt: 0, forceEnd: -1, createdAt: Date.now(), hostSeen: Date.now(),
+        hostId: id, state: 'lobby', round: 0, startedAt: 0, forceEnd: -1, createdAt: Date.now(),
         settings: { pack: clean(s.pack, 20) || 'world', move: clean(s.move, 10) || 'move', timer: Math.max(0, Math.min(600, +s.timer || 0)),
           game: GAMES.includes(s.game) ? s.game : 'geo', hard: s.hard === true },
         rounds: rounds.map(r => ({ pano: clean(r.pano, 200), heading: +r.heading || 0, lat: +r.lat, lng: +r.lng, desc: clean(r.desc, 200), region: clean(r.region, 60), ans: clean(r.ans, 40) }))
@@ -138,7 +138,7 @@ module.exports = async (req, res) => {
         const RK = 'gc:room:' + room.code;
         const [ok] = await redis([['SET', RK, JSON.stringify(room), 'NX', 'EX', TTL]]);
         if (ok === 'OK') {
-          await redis([['HSET', RK + ':p', id, playerJson(clean(body.name, 24) || 'Host', body.pid)], ['EXPIRE', RK + ':p', TTL]]);
+          await redis([['HSET', RK + ':p', id, playerJson(clean(body.name, 24) || 'Host', body.pid)], ['EXPIRE', RK + ':p', TTL], ['SET', RK + ':h', String(Date.now()), 'EX', TTL]]);
           return res.status(200).json({ code: room.code });
         }
       }
@@ -154,12 +154,13 @@ module.exports = async (req, res) => {
       // host check-in / hand-off: the host's polls stamp hostSeen (at most every 10 s); if the host goes quiet for 30 s,
       // a joined player who is still active (lobby: any; play: guessed this or last round) becomes the host
       if (id && (room.state === 'lobby' || room.state === 'play')) {
-        const now = Date.now(), seen = room.hostSeen || room.createdAt || 0;
+        // hostSeen lives in its own key (gc:room:CODE:h) so a check-in never rewrites the room JSON over a host action
+        const now = Date.now(), seen = data.hostSeen || room.createdAt || 0, HK = K + ':h';
         if (id === room.hostId) {
-          if (now - seen > HOST_SEEN_EVERY) { room.hostSeen = now; await saveRoom(room); }
+          if (now - seen > HOST_SEEN_EVERY) await redis([['SET', HK, String(now), 'EX', TTL]]);
         } else if (now - seen > HOST_GONE && data.players[id] &&
             (room.state === 'lobby' || data.guesses[room.round + ':' + id] || data.guesses[(room.round - 1) + ':' + id])) {
-          room.hostId = id; room.hostSeen = now; await saveRoom(room);
+          room.hostId = id; await redis([['SET', HK, String(now), 'EX', TTL]]); await saveRoom(room);
         }
       }
       return res.status(200).json({ ...data, ...(await ranksFor(room, data.players)), now: Date.now() });

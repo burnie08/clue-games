@@ -1353,7 +1353,7 @@ async function pollRoom() {
   const wasHost = live.data ? isHost() : null;   // null on the first poll, so the room creator isn't told
   live.data = d; live.skew = d.now - Date.now();
   const room = d.room;
-  if (wasHost === false && isHost()) { live.resultSig = ''; live.lobbySig = ''; toast("You're the host now"); }
+  if (wasHost === false && isHost()) { toast("You're the host now"); }
   if (otherGame(room, room.code)) { clearInterval(pollId); return; }
   drawChat(d);
   if (room.state === 'lobby') return renderLobby(d);
@@ -1408,7 +1408,7 @@ function pin(pos, color, label) {
     icon: { path: G.SymbolPath.CIRCLE, scale: 9, fillColor: color, fillOpacity: 1, strokeColor: '#000', strokeWeight: 1.5 } });
 }
 function showLiveResult(d) {
-  const room = d.room, r = room.round, sig = r + '|' + Object.keys(d.guesses).length + '|' + Object.keys(d.players).length;
+  const room = d.room, r = room.round, sig = r + '|' + Object.keys(d.guesses).length + '|' + Object.keys(d.players).length + '|' + room.hostId;
   if (live.resultSig === sig) return;
   live.resultSig = sig;
   const R = game.rounds[r];
@@ -1465,7 +1465,7 @@ function showLiveFinal(d) {
 }
 function renderLobby(d) {
   const room = d.room, ids = Object.keys(d.players), host = room.hostId === sessId();
-  const sig = JSON.stringify([ids, ids.map(id => d.players[id].name), room.settings]);
+  const sig = JSON.stringify([ids, ids.map(id => d.players[id].name), room.settings, room.hostId]);
   if (live.lobbySig === sig && $('#lobby').classList.contains('on')) return;
   live.lobbySig = sig;
   const opt = (list, val) => list.map(([k, n]) => `<option value="${k}" ${String(k) === String(val) ? 'selected' : ''}>${n}</option>`).join('');
