@@ -21,18 +21,7 @@ async function redis(commands) {
   return (await r.json()).map(x => { if (x.error) throw new Error(x.error); return x.result; });
 }
 
-const iso = d => d.toISOString().slice(0, 10);
-function parseDate(s) {
-  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
-  const t = Date.parse(s + 'T00:00:00Z');
-  return isNaN(t) || iso(new Date(t)) !== s ? null : t;
-}
-// Monday (UTC) of the week containing the given YYYY-MM-DD date
-function weekKey(date) {
-  const t = parseDate(date);
-  const dow = (new Date(t).getUTCDay() + 6) % 7; // Mon=0
-  return iso(new Date(t - dow * 86400000));
-}
+const { iso, parseDate, weekKey } = require('../lib/ranks.js');
 const todayUTC = () => iso(new Date());
 
 // flat [member, score, member, score…] -> [{pid, score}]
