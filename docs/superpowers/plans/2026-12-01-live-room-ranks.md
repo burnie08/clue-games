@@ -255,6 +255,20 @@ const BADGE_ICONS = [
 
 ---
 
+### Task 7b: Ranks help section (`geo-clue.html`)
+
+**Files:**
+- Modify: `geo-clue.html` — `openHelp()` gains a "Live room ranks" section; the "Your rank" card gets a small "How ranks work" link that opens the help scrolled to that section.
+- Test: `tests/smoke-ranks-page.js`
+
+**Content (plain words, short):** what counts (Geo Clue live rooms, 4+ players who guess); points per finish (+3 / +1 / 0 / −1); you never drop below the start of your rank; a table of all 10 badges with name and points to reach; stars = wins, 5 stars = 🏆; 👑 = winner of the latest counted game; the 5 awards with one line each.
+
+- [ ] **Step 1: Write failing tests**: help modal contains "Live room ranks", all 10 rank names, 10 `<svg` badges, "+3", "4 or more"; clicking the card link opens it.
+- [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** → pass, plus `node smoke-single.js`.
+- [ ] **Step 5: Commit** `git commit -am "Geo Clue: ranks help section"`
+
+---
+
 ### Task 8: Docs and full check
 
 **Files:**
