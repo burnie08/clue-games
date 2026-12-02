@@ -6,7 +6,7 @@ let fails = 0;
 function check(label, ok, extra) { console.log((ok ? 'PASS ' : 'FAIL ') + label + (extra !== undefined ? '  -> ' + JSON.stringify(extra) : '')); if (!ok) fails++; }
 
 // ---- fake Upstash (pipeline REST) ----
-const db = new Map(); let cmds = 0;
+const db = new Map(); let cmds = 0, failZincr = 0;
 const hash = k => { let h = db.get(k); if (!h) { h = {}; db.set(k, h); } return h; };
 const zsorted = k => Object.entries(db.get(k) || {}).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? 1 : -1));
 function run(c) {
@@ -17,7 +17,8 @@ function run(c) {
     case 'HGET': { const h = db.get(k) || {}; return a[0] in h ? String(h[a[0]]) : null; }
     case 'HMGET': { const h = db.get(k) || {}; return a.map(f => f in h ? String(h[f]) : null); }
     case 'HINCRBY': { const h = hash(k); h[a[0]] = (+h[a[0]] || 0) + (+a[1]); return h[a[0]]; }
-    case 'ZINCRBY': { const z = hash(k); z[a[1]] = (+z[a[1]] || 0) + (+a[0]); return String(z[a[1]]); }
+    case 'HDEL': { const h = db.get(k) || {}; return delete h[a[0]] ? 1 : 0; }
+    case 'ZINCRBY': { if (failZincr > 0) { failZincr--; throw new Error('boom'); } const z = hash(k); z[a[1]] = (+z[a[1]] || 0) + (+a[0]); return String(z[a[1]]); }
     case 'ZADD': { hash(k)[a[1]] = +a[0]; return 1; }
     case 'ZSCORE': { const z = db.get(k) || {}; return a[0] in z ? String(z[a[0]]) : null; }
     case 'ZREVRANK': { const i = zsorted(k).findIndex(e => e[0] === a[0]); return i < 0 ? null : i; }
@@ -36,7 +37,7 @@ function call(method, bodyOrQuery) {
   });
 }
 const submit = (pid, name, date, pts) => call('POST', { action: 'submit', pid, name, date, pts });
-const get = pid => call('GET', { pid });
+const get = (pid, d) => call('GET', d === undefined ? { pid } : { pid, d });
 
 // ---- date helpers (real clock + faked clock) ----
 const RealDate = Date;
@@ -85,10 +86,17 @@ async function serverTests() {
   console.log('--- Monday clock: Sunday submit lands in previous week ---');
   fakeNow('2026-03-02'); // a Monday (UTC)
   r = await submit('mondayplr1', 'Moe', '2026-03-01', 800); check('Sunday submit on Monday accepted', r.status === 200 && r.j.added === true, r);
-  r = await get('mondayplr1'); realNow();
-  check('week.me null (Sunday belongs to previous week)', r.j.week.me === null, r.j.week.me);
+  r = await get('mondayplr1'); // no d: server falls back to UTC today (Monday)
+  check('no d: week.me null (UTC Monday is a new week)', r.j.week.me === null, r.j.week.me);
   check('month.me records it', r.j.month.me && r.j.month.me.score === 800, r.j.month.me);
   check('all.me counts 1 game', r.j.all.me && r.j.all.me.games === 1, r.j.all.me);
+  r = await get('mondayplr1', '2026-03-01'); // player is still on local Sunday
+  check('d = local Sunday: week.me present, week key = previous Monday', r.j.week.me && r.j.week.me.score === 800 && r.j.week.key === '2026-02-23', r.j.week);
+  r = await get('mondayplr1', '2026-03-09');
+  check('far-off d falls back to UTC (week.me null, key 2026-03-02)', r.j.week.me === null && r.j.week.key === '2026-03-02', r.j.week.key);
+  r = await get('mondayplr1', 'garbage');
+  check('bad d falls back to UTC', r.j.week.me === null && r.j.week.key === '2026-03-02', r.j.week.key);
+  realNow();
 
   console.log('--- 12 players, top 10 + me ---');
   for (let i = 1; i <= 12; i++) {
@@ -127,6 +135,14 @@ async function serverTests() {
   const before = cmds; await get('tenplayer1'); const used = cmds - before;
   check('GET uses <= 15 Redis commands', used <= 15, used);
 
+  console.log('--- failed increment frees the day slot ---');
+  r = await submit('retryplr01', 'Rex', today, 1234); failZincr = 1;
+  const r0 = await submit('retryplr02', 'Ray', today, 1000);
+  check('submit with failing ZINCRBY -> 500', r0.status === 500, r0);
+  failZincr = 0;
+  r = await submit('retryplr02', 'Ray', today, 1000); check('retry same pid/date -> added:true', r.status === 200 && r.j.added === true, r);
+  r = await get('retryplr02'); check('totals correct after retry (week 1000, 1 game)', r.j.week.me && r.j.week.me.score === 1000 && r.j.all.me.games === 1, r.j.week.me);
+
   console.log('--- no db ---');
   const keep = process.env.KV_REST_API_URL;
   // DB url is read at require time, so re-require with env cleared
@@ -151,14 +167,14 @@ function browser(opts) {
   w.requestAnimationFrame = () => 0; w.cancelAnimationFrame = () => {};
   const s = { key: 'AIzaX' }; if (opts.name) s.name = opts.name;
   w.localStorage.setItem('gc:settings', JSON.stringify(s));
-  const log = { posts: [], gets: 0, errors: [] };
+  const log = { posts: [], gets: 0, gUrls: [], errors: [] };
   w.addEventListener('error', e => log.errors.push(e.message));
   w.fetch = async (u, o) => {
     u = String(u);
     if (u.includes('api/board')) {
       if (opts.board503) { log.gets++; return { ok: false, status: 503, json: async () => ({ error: 'nodb' }) }; }
       if (o && o.method === 'POST') { const b = JSON.parse(o.body); log.posts.push(b); const r = await call('POST', b); return { ok: r.status < 300, status: r.status, json: async () => r.j }; }
-      log.gets++; const q = new URL(u, 'https://x/').searchParams; const r = await call('GET', { pid: q.get('pid') || '' });
+      log.gets++; log.gUrls.push(u); const q = new URL(u, 'https://x/').searchParams; const r = await call('GET', { pid: q.get('pid') || '', d: q.get('d') || undefined });
       return { ok: r.status < 300, status: r.status, json: async () => r.j };
     }
     return { ok: false, status: 503, json: async () => ({ error: 'nodb' }) };
@@ -203,6 +219,19 @@ async function pageTests() {
   check('tab switch does not refetch', A.log.gets === getsAfterFirst, A.log.gets);
   for (let i = 0; i < 2; i++) { A.d.querySelector('#hDaily').click(); await sleep(100); A.d.querySelector('#homeBtn').click(); await sleep(100); }
   check('still exactly one submit after re-opening home twice', A.log.posts.length === 1, A.log.posts.length);
+
+  console.log('--- page: board GET throttle ---');
+  const T = browser({ name: 'Tee' });
+  await sleep(100);
+  const g0 = T.log.gets;
+  check('first render did a GET with local d', g0 >= 1 && /[?&]d=[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(T.log.gUrls[0]), T.log.gUrls[0]);
+  T.w.renderHome(); await sleep(50); T.w.renderHome(); await sleep(50);
+  check('two more renderHome calls -> no extra GET', T.log.gets === g0, [g0, T.log.gets]);
+  await playDaily(T); await sleep(100);
+  T.d.querySelector('#homeBtn').click(); await sleep(100);
+  check('after a successful submit -> fresh GET', T.log.gets > g0 && T.log.posts.length === 1, [g0, T.log.gets]);
+  const g1 = T.log.gets; T.w.renderHome(); await sleep(50);
+  check('and cached again afterwards', T.log.gets === g1, [g1, T.log.gets]);
 
   console.log('--- page: no name, posts via final panel ---');
   const B = browser({});

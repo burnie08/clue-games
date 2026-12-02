@@ -828,7 +828,7 @@ function submitBoard(g) {
   lbPromise = (async () => {
     try {
       const r = await fetch('api/board', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'submit', pid: pid(), name: settings.name, date: g.key, pts }) });
-      if (r.ok) { LS.set('gc:lbsent', g.key); return true; }
+      if (r.ok) { LS.set('gc:lbsent', g.key); boardDirty = true; return true; }
     } catch (e) {}
     return false;
   })().then(ok => { lbPromise = null; return ok; });
@@ -847,14 +847,16 @@ function finalBoardLine() {
   };
   $('#lbName').onkeydown = e => { if (e.key === 'Enter') $('#lbPost').click(); };
 }
-let boardTab = 'week', boardData = null, boardFail = false, boardReq = 0;
+let boardTab = 'week', boardData = null, boardFail = false, boardReq = 0, boardAt = 0, boardDirty = false;
 async function loadBoard() {
+  // reuse the last load for a minute (each GET costs ~13 database commands); a successful post forces a fresh one
+  if (boardData && !boardFail && !boardDirty && Date.now() - boardAt < 60000) { renderBoard(); return; }
   const req = ++boardReq;
   try {
-    const r = await fetch('api/board?pid=' + pid(), { cache: 'no-store' });
+    const r = await fetch('api/board?pid=' + pid() + '&d=' + dateKey(new Date()), { cache: 'no-store' });
     const j = r.ok ? await r.json() : null;
     if (req !== boardReq) return;
-    if (j && j.week && j.month && j.all) { boardData = j; boardFail = false; } else boardFail = true;
+    if (j && j.week && j.month && j.all) { boardData = j; boardFail = false; boardAt = Date.now(); boardDirty = false; } else boardFail = true;
   } catch (e) { if (req !== boardReq) return; boardFail = true; }
   renderBoard();
 }

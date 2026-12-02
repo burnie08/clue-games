@@ -1,6 +1,6 @@
 // Geo Clue daily-score leaderboard (weekly, monthly, all-time average). Same Upstash Redis as api/room.js.
 // POST {action:'submit', pid, name, date, pts} -> {ok, added}   (one score per player per date)
-// GET  ?pid=PID -> {week:{key,top,me}, month:{key,top,me}, all:{top,me,min}}
+// GET  ?pid=PID&d=LOCALDATE -> {week:{key,top,me}, month:{key,top,me}, all:{top,me,min}}
 // Keys (prefix gc:lb:): day:DATE hash pid->pts, w:MONDAY / m:YYYY-MM zsets pid->total,
 // tot / cnt hashes pid->total / games, avg zset pid->average (only 10+ games), names hash pid->name.
 
@@ -53,19 +53,31 @@ async function submit(body) {
   const [added] = await redis([['HSETNX', P + 'day:' + date, pid, pts], ['EXPIRE', P + 'day:' + date, 3 * DAY]]);
   if (!added) return [200, { ok: true, added: false }];
   const wk = P + 'w:' + weekKey(date), mk = P + 'm:' + date.slice(0, 7);
-  const res = await redis([
-    ['ZINCRBY', wk, pts, pid], ['EXPIRE', wk, 70 * DAY],
-    ['ZINCRBY', mk, pts, pid], ['EXPIRE', mk, 400 * DAY],
-    ['HINCRBY', P + 'tot', pid, pts], ['HINCRBY', P + 'cnt', pid, 1],
-    ['HSET', P + 'names', pid, name]
-  ]);
+  let res;
+  try {
+    res = await redis([
+      ['ZINCRBY', wk, pts, pid], ['EXPIRE', wk, 70 * DAY],
+      ['ZINCRBY', mk, pts, pid], ['EXPIRE', mk, 400 * DAY],
+      ['HINCRBY', P + 'tot', pid, pts], ['HINCRBY', P + 'cnt', pid, 1],
+      ['HSET', P + 'names', pid, name]
+    ]);
+  } catch (e) {
+    // free the day slot so a retry can add the score instead of being told "already added"
+    try { await redis([['HDEL', P + 'day:' + date, pid]]); } catch (e2) {}
+    throw e;
+  }
   const tot = +res[4], cnt = +res[5];
   if (cnt >= MIN_GAMES) await redis([['ZADD', P + 'avg', Math.round(tot / cnt), pid]]);
   return [200, { ok: true, added: true }];
 }
 
-async function read(pid) {
-  const today = todayUTC();
+// The page sends its local date as d. Use it for week/month when it is within a day of UTC today, else UTC today.
+function boardDay(d) {
+  const t = parseDate(d), now = parseDate(todayUTC());
+  return t !== null && Math.abs(t - now) <= 86400000 ? d : todayUTC();
+}
+async function read(pid, d) {
+  const today = boardDay(d);
   const wKey = weekKey(today), mKey = today.slice(0, 7);
   const zs = [P + 'w:' + wKey, P + 'm:' + mKey, P + 'avg'];
   const cmds = zs.map(k => ['ZREVRANGE', k, 0, 9, 'WITHSCORES']);
@@ -113,7 +125,8 @@ module.exports = async (req, res) => {
     }
     const q = (req.query && req.query.pid) || '';
     const pid = typeof q === 'string' && /^[a-z0-9]{8,32}$/i.test(q) ? q : '';
-    return res.status(200).json(await read(pid));
+    const d = req.query && req.query.d;
+    return res.status(200).json(await read(pid, typeof d === 'string' ? d : ''));
   } catch (e) {
     return res.status(500).json({ error: e.message || 'Server error' });
   }
