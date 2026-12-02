@@ -61,6 +61,11 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 - Casual anti-cheat only: date within a day of server UTC date, points whole number 0 to 25,000, one score per device per date. Week/month follow the player's local date (page sends `d`; server accepts it within a day of UTC, else uses UTC).
 - Scores are not cheat-proof: anyone can post up to 25,000 under new ids. To clean bad entries, ZREM/HDEL that pid from the `gc:lb:*` keys in the Upstash console; add a per-IP rate limit if abuse happens.
 
+## Geo Clue spotting clues + big panels
+- After each round (solo and live), a "💡 Spotting clue" card pops up at the top: a tip for the round's region from `CLUES` (keyed by region name, every region in every pack must have one). Picked by pano ID so a live room sees the same tip. Hidden on next round, final and home.
+- Region = the box the spot was picked from, not a checked country, so a spot near a border can get a neighbour's tip (e.g. "Canada" box includes northern US).
+- `#resPanel.big` = larger panel, used for live round standings and every final screen.
+
 ## Geo Clue sound
 - `Snd` in `geo-clue.html`: a lo-fi loop (real notes from `data/lofi.js`, drums made in code) plays during a game and stops at home. Six effects made in code: pin drop, guess locked in, answer reveal, great guess (4,000+ pts), way off (under 1,000 or no guess), ticks in the last 5 seconds of a timer.
 - Switches: ⚙ Music / Sound effects (`settings.music`, `settings.sfx`), plus the 🔊 mute button in the top bar (`settings.mute`).

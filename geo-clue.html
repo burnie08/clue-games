@@ -54,6 +54,22 @@ nav button.on{background:var(--accent);color:#1a1300}
 .rounds{display:flex;flex-direction:column;gap:4px;text-align:left;font-size:14px;margin:8px 0 12px}
 .rounds div{display:flex;justify-content:space-between;gap:20px}
 .btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+/* bigger panel for live-room round standings and every final leaderboard */
+#resPanel.big{width:min(640px,94vw);padding:22px 28px;max-height:64vh;overflow:auto;font-size:17px}
+#resPanel.big h2{font-size:34px}
+#resPanel.big .where{font-size:15px}
+#resPanel.big .rounds{font-size:18px;gap:8px;margin:12px 0 16px}
+#resPanel.big .rounds div{padding:6px 10px;border-radius:8px;background:#ffffff08}
+#resPanel.big .rounds div.me{background:#e4b34322;font-weight:700}
+#resPanel.big .rounds div div{padding:0;background:none}
+#resPanel.big .sub{color:var(--muted);font-size:14px;margin-bottom:2px}
+#resPanel.big .btns button{padding:12px 18px;font-size:16px}
+/* spotting-clue pop-up shown after each round */
+#clueCard{position:absolute;top:56px;left:50%;transform:translate(-50%,-12px);z-index:9;width:min(460px,92vw);background:var(--panel);border:1px solid #e4b34366;border-radius:14px;padding:12px 40px 12px 16px;box-shadow:0 10px 40px #000a;text-align:left;opacity:0;pointer-events:none;transition:opacity .35s,transform .35s}
+#clueCard.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#clueCard .ct{color:var(--accent);font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:1px;margin-bottom:4px}
+#clueCard .cx{font-size:16px;line-height:1.45}
+#clueCard .close{position:absolute;right:6px;top:6px;background:none;font-size:20px;padding:4px 8px;color:var(--muted)}
 #msg{position:absolute;inset:0;z-index:9;display:none;align-items:center;justify-content:center;text-align:center;padding:20px;background:var(--bg)}
 #msg.on{display:flex}
 #msg .inner{max-width:480px;color:var(--muted);line-height:1.5}
@@ -88,6 +104,9 @@ nav button.on{background:var(--accent);color:#1a1300}
   #mapPin{display:none}
   #chat{bottom:auto;top:96px}
   #resPanel{bottom:10px;min-width:0;width:92vw}
+  #resPanel.big{width:94vw;padding:16px 16px;max-height:58vh}
+  #resPanel.big .rounds{font-size:16px}
+  #clueCard{top:50px}
 }
 
 /* ---------- home + end screens ---------- */
@@ -164,6 +183,7 @@ nav button.on{background:var(--accent);color:#1a1300}
     <button id="guessBtn" class="primary" disabled>Place a pin on the map</button>
   </div>
   <div id="resPanel"></div>
+  <div id="clueCard" role="status"><button class="close" id="clueX" aria-label="Close clue">×</button><div class="ct" id="clueT"></div><div class="cx" id="clueTx"></div></div>
   <div id="msg"><div class="inner" id="msgInner">Loading…</div></div>
 </div>
 <div id="modal" hidden><div class="mbox"><button class="close" id="mclose">×</button><div id="mbody"></div></div></div>
@@ -251,6 +271,106 @@ const PACKS = {
 };
 const MOVES = { move: 'Moving', nomove: 'No move', nmpz: 'NMPZ' };
 const ROUNDS = 5;
+
+// ============================================================
+// SPOTTING CLUES — one pops up after each round, for the region
+// the location came from. Picked by pano ID so everyone in a
+// live room sees the same clue.
+// ============================================================
+const US_CLUES = ['Yellow center lines, white edge lines and speed limits in mph are classic USA.', 'Big green highway signs with white letters are a US giveaway.', 'Mailboxes on posts at the roadside are a very American sight.'];
+const AU_CLUES = ['Australia drives on the left. Look for gum trees and red dirt.', 'Yellow diamond warning signs, sometimes with a kangaroo on them, mean Australia.'];
+const CLUES = {
+  'USA West': [...US_CLUES, 'Desert, big mountains and wide open sky are typical of the US West.'],
+  'USA Central': [...US_CLUES, 'Flat farmland and tall grain elevators point to the Great Plains.'],
+  'USA East': [...US_CLUES, 'Thick leafy forest and old brick towns are typical of the US East.'],
+  'Hawaii': ['Black volcanic rock, palm trees and US-style signs mean Hawaii.', 'Hawaiian street names are full of vowels, like Kalanianaʻole.'],
+  'Canada': ['Canada looks a lot like the US, but speed signs are in km/h.', 'In Quebec, signs are in French and stop signs say ARRÊT.', 'Endless evergreen forest plus km/h signs is a strong Canada hint.'],
+  'Mexico': ['Mexico has lots of topes, big speed bumps, and signs in Spanish.', 'Bright painted walls and Spanish shop signs are common in Mexican towns.'],
+  'Guatemala': ['Colourful "chicken buses", volcanoes and Spanish signs point to Guatemala.'],
+  'Puerto Rico': ['Puerto Rico mixes US-style roads with Spanish signs.', 'In Puerto Rico, distances are in km but speed limits are in mph.'],
+  'Colombia': ['Colombia: steep green mountains, Spanish signs and yellow licence plates.'],
+  'Ecuador': ['Ecuador sits right on the equator. Look for the Andes and Spanish signs.'],
+  'Peru': ['Peru has a dry desert coast and the high Andes. Mud-brick homes are common.'],
+  'Bolivia': ['Bolivia has high, flat, dry plains called the Altiplano. It has no coast.'],
+  'Brazil': ['Brazil speaks Portuguese, not Spanish. Watch for words like "rua" and "avenida".', 'Red dirt roads are a strong Brazil hint.', 'Newer Brazilian plates are white with a blue band on top.'],
+  'Uruguay': ['Uruguay is small and very flat, with grassy farmland and Spanish signs.'],
+  'Argentina': ['Argentina has the flat pampas and the dry, windy south called Patagonia.', 'Argentine plates are white with a blue band on top.'],
+  'Chile': ['Chile is long and thin, with the Andes always on one side.'],
+  'UK': ['The UK drives on the left and uses miles.', 'UK cars have white plates on the front and yellow plates on the back.'],
+  'Ireland': ['Ireland drives on the left, but speed signs are in km/h.', 'Irish signs show Irish and English, and warning signs are yellow diamonds.'],
+  'France': ['French plates are white with blue strips on both sides.', 'French roadside posts are white with a black stripe and a red reflector.'],
+  'Spain': ['Spain: dry hills, olive groves in the south and signs in Spanish.', 'Spanish towns often have white or cream houses with clay roofs.'],
+  'Portugal': ['Portuguese words like "rua" look a bit like Spanish, but spelled differently.', 'Portugal has lots of white houses with orange roofs.'],
+  'Italy': ['Italian plates are white with blue strips on both sides.', 'Italian towns sit on hills with old stone buildings and terracotta roofs.'],
+  'Germany': ['Every German village has a yellow sign with its name at the edge of town.', 'German words are long and use letters like ß and ü.'],
+  'Netherlands': ['The Netherlands is very flat, with canals and bike paths everywhere.', 'Dutch licence plates are yellow.'],
+  'Belgium': ['Belgian plates are white with red letters.', 'Belgian signs are in Dutch in the north and French in the south.'],
+  'Switzerland': ['Switzerland: big mountains, tidy towns and signs in German, French or Italian.'],
+  'Austria': ['Austria: the Alps, German signs and red-white-red flags.'],
+  'Poland': ['Polish uses letters like ł, ż and ś.'],
+  'Czechia': ['Czech uses letters like ř and ě that no other language has.'],
+  'Hungary': ['Hungarian words are long with accents like ő and ű.'],
+  'Romania': ['Romanian uses letters like ș and ț. Horse carts still show up in villages.'],
+  'Bulgaria': ['Bulgaria writes in the Cyrillic alphabet, like Russian.'],
+  'Greece': ['Greek signs use the Greek alphabet, often with English below.'],
+  'Croatia': ['Croatia: rocky coast, red roofs and letters like č and š.'],
+  'Slovenia': ['Slovenia: green hills, the Alps and letters like č, š and ž.'],
+  'Serbia': ['Serbia mixes Cyrillic and Latin letters on its signs.'],
+  'Norway': ['Norway: fjords, steep mountains and yellow center lines.'],
+  'Sweden': ['Red wooden houses and forest are classic Sweden. Look for å, ä and ö.'],
+  'Finland': ['Finland is endless forest and lakes. Finnish words have double letters like "aa".'],
+  'Denmark': ['Denmark is flat farmland. Danish uses the letters æ and ø.'],
+  'Estonia': ['Estonia is flat and forested. Estonian uses the letter õ.'],
+  'Latvia': ['Latvian marks long vowels with a line on top, like ā and ē.'],
+  'Lithuania': ['Lithuanian uses letters with little tails, like ą and ų.'],
+  'Iceland': ['Iceland has almost no trees, just moss on lava rock. Look for þ and ð.'],
+  'Turkey': ['Turkish uses letters like ğ and ş. Mosques with tall minarets are common.'],
+  'Russia': ['Russia: Cyrillic signs and long straight roads through birch forest.'],
+  'Japan': ['Japan drives on the left.', 'Japan has black-and-yellow striped poles and lots of overhead wires.', 'Tiny boxy "kei" cars with yellow plates are a Japan giveaway.'],
+  'South Korea': ['Korean letters are circles and lines grouped into little blocks.'],
+  'Taiwan': ['Taiwan: Chinese characters, scooters everywhere and driving on the right.'],
+  'Thailand': ['Thailand drives on the left. Thai script has lots of little loops.'],
+  'Malaysia': ['Malaysia drives on the left. Signs are in Malay with normal Latin letters.', 'Malaysian plates are black with white letters.'],
+  'Indonesia': ['Indonesia drives on the left. Black plates and lots of motorbikes.'],
+  'Philippines': ['The Philippines: colourful jeepneys and English or Filipino signs.'],
+  'India': ['India drives on the left. Busy roads, tuk-tuks and Hindi or other scripts.'],
+  'Sri Lanka': ['Sri Lanka drives on the left. Sinhala script is very round and curly.'],
+  'Bangladesh': ['Bangladesh drives on the left. Bengali letters hang from a flat top line.'],
+  'Cambodia': ['Cambodia drives on the right. Khmer script is curly, with flat rice fields all around.'],
+  'Mongolia': ['Mongolia: huge treeless grassland and Cyrillic signs.'],
+  'Kyrgyzstan': ['Kyrgyzstan: tall snowy mountains and Cyrillic signs.'],
+  'Israel': ['Israeli signs show Hebrew, Arabic and English.'],
+  'Jordan': ['Jordan: dry desert, Arabic and English signs, and sand-coloured stone buildings.'],
+  'UAE': ['The UAE: desert, huge modern highways and Arabic and English signs.'],
+  'Singapore': ['Singapore drives on the left. Very tidy, tall housing blocks and lots of trees.'],
+  'Hong Kong': ['Hong Kong drives on the left. Tall towers with Chinese and English signs.'],
+  'South Africa': ['South Africa drives on the left, with wide dry open land.'],
+  'Kenya': ['Kenya drives on the left. Red soil, and yellow plates on the back of cars.'],
+  'Nigeria': ['Nigeria drives on the right. English signs and very busy roads.'],
+  'Ghana': ['Ghana drives on the right. English signs and red-brown dirt roads.'],
+  'Senegal': ['Senegal drives on the right. French signs and sandy roads.'],
+  'Botswana': ['Botswana drives on the left. Flat dry bush and very few people.'],
+  'Uganda': ['Uganda drives on the left. Lush green hills and red dirt roads.'],
+  'Tunisia': ['Tunisia: Arabic and French signs, and white buildings with blue doors.'],
+  'Australia (East)': AU_CLUES,
+  'Australia (West)': AU_CLUES,
+  'New Zealand': ['New Zealand drives on the left. Green hills, sheep and tall tree ferns.'],
+  'Puget Sound': ['Puget Sound: water and ferries all around, plus tall evergreen trees.'],
+  'Western Washington': ['West of the Cascades it rains a lot, so the forest is dark, mossy and evergreen.'],
+  'Eastern Washington': ['East of the Cascades it is dry: wheat fields and rolling brown hills.']
+};
+let clueTimer = 0, clueFor = null;
+function hideClue() { clearTimeout(clueTimer); clueFor = null; const c = $('#clueCard'); if (c) c.classList.remove('on'); }
+function showClue(r) {
+  const list = r && CLUES[r.region];
+  if (!list || !list.length) { hideClue(); return; }
+  const key = r.pano || r.region;
+  if (clueFor === key) return;   // already showing (or closed) for this round
+  hideClue(); clueFor = key;
+  $('#clueT').textContent = '💡 Spotting clue · ' + r.region;
+  $('#clueTx').textContent = list[hash(key) % list.length];
+  clueTimer = setTimeout(() => $('#clueCard').classList.add('on'), 400);
+}
 
 // ---------- helpers ----------
 const $ = s => document.querySelector(s);
@@ -598,8 +718,8 @@ function clearResultLayers() { resultLayers.forEach(l => l.setMap(null)); result
 function showRound() {
   if (overCap()) { showMsg(`${shared ? 'Everyone has' : 'You\'ve'} used <b>${usedPanos().toLocaleString()}</b> Street View loads this month, which hits your limit of ${settings.cap.toLocaleString()}.<br><br>Google gives 5,000 free per month. You can raise the limit in ⚙ Settings, or wait for next month.`); return; }
   const r = game.rounds[game.idx];
-  hud(); clearResultLayers();
-  $('#resPanel').classList.remove('on');
+  hud(); clearResultLayers(); hideClue();
+  $('#resPanel').classList.remove('on', 'big');
   $('#mapBox').classList.remove('result', 'open'); $('#mapBox').classList.toggle('pinned', !!settings.mapBig);
   if (guessMarker) guessMarker.setMap(null);
   $('#guessBtn').disabled = true; $('#guessBtn').textContent = 'Place a pin on the map';
@@ -669,7 +789,8 @@ function showResult() {
     <div class="dist">${r.guess ? `Your guess was <b>${fmtDist(r.km)}</b> away` : 'No guess placed'}</div>
     <div class="where">📍 ${esc(r.desc || r.region)} · <a href="${mapsLink(r)}" target="_blank">open in Google Maps</a></div>
     <div class="btns"><button class="primary" id="nextBtn">${last ? 'See final score' : 'Next round →'}</button></div>`;
-  $('#resPanel').classList.add('on');
+  $('#resPanel').classList.remove('big'); $('#resPanel').classList.add('on');
+  showClue(r);
   $('#nextBtn').onclick = () => {
     if (game.phase !== 'result') return;
     if (last) { game.phase = 'final'; if (game.mode === 'daily') recordStat(); save(); showFinal(); }
@@ -683,13 +804,13 @@ function showFinal() {
   $('#mapBox').classList.add('result');
   clearResultLayers();
   const b = new G.LatLngBounds(); game.rounds.forEach((r, i) => drawRoundOnMap(r, i, b)); map.fitBounds(b, 60);
-  const t = total();
-  $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:1px">Final score · ${modeLabel()}</div><h2>${t.toLocaleString()} <span style="font-size:15px;color:var(--muted)">/ 25,000</span></h2>
+  const t = total(); hideClue();
+  $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:1px">Final score · ${modeLabel()}</div><h2>${t.toLocaleString()} <span style="font-size:15px;color:var(--muted)">/ 25,000</span></h2>
     <div class="bar"><div style="width:${t / 250}%"></div></div>
     <div class="rounds">${game.rounds.map((r, i) => `<div><span>${i + 1}. <a href="${mapsLink(r)}" target="_blank">${esc(r.region)}</a></span><span>${r.guess ? fmtDist(r.km) : '—'} · <b>${(r.pts || 0).toLocaleString()}</b></span></div>`).join('')}</div>
     ${game.mode === 'daily' ? statsRow() + '<div id="lbLine"></div>' : ''}${game.mode === 'chal' ? chalBoard() : ''}
     <div class="btns"><button class="primary" id="shareBtn">Copy result</button><button id="chalBtn">${game.mode === 'chal' ? '⚔ Send results back' : '⚔ Challenge a friend'}</button>${game.mode === 'unl' ? '<button id="againBtn">New game →</button>' : ''}<button id="homeBtn">⌂ Back to home</button></div>`;
-  $('#resPanel').classList.add('on');
+  $('#resPanel').classList.add('on', 'big');
   $('#shareBtn').onclick = () => copy(shareText());
   if ($('#againBtn')) $('#againBtn').onclick = () => startUnlimited(true);
   $('#chalBtn').onclick = shareChallenge;
@@ -897,7 +1018,7 @@ $('#hBoard').onclick = e => {
 };
 
 function homeOn() { return $('#home').classList.contains('on'); }
-function showHome() { clearInterval(timerId); edge(0); Snd.stopMusic(); if (live) leaveRoom(); renderHome(); $('#home').classList.add('on'); $('#home').scrollTop = 0; }
+function showHome() { clearInterval(timerId); edge(0); hideClue(); Snd.stopMusic(); if (live) leaveRoom(); renderHome(); $('#home').classList.add('on'); $('#home').scrollTop = 0; }
 function hideHome() { $('#home').classList.remove('on'); }
 function unlMatches(g) { return g && g.phase !== 'final' && g.pack === settings.pack && g.move === settings.move && g.timer === +settings.timer; }
 function renderHome() {
@@ -1026,9 +1147,9 @@ async function startChallenge(ch) {
 }
 function chalBoard() {
   const rows = mergedScores().map(([n, p]) => ({ n, p, t: p.reduce((a, x) => a + (+x || 0), 0) })).sort((a, b) => b.t - a.t);
-  return `<div style="color:var(--muted);font-size:12px;margin:2px 0 4px">⚔ Challenge leaderboard</div>
-    <div class="rounds">${rows.map((x, i) => `<div><span>${i === 0 ? '🏆' : (i + 1) + '.'} ${esc(x.n)}${x.n === myName() ? ' (you)' : ''}
-      <span style="color:var(--muted);font-size:12px"> ${x.p.map(v => ((+v || 0) / 1000).toFixed(1) + 'k').join(' · ')}</span></span><b>${x.t.toLocaleString()}</b></div>`).join('')}</div>`;
+  return `<div class="sub" style="margin:2px 0 4px">⚔ Challenge leaderboard</div>
+    <div class="rounds">${rows.map((x, i) => `<div${x.n === myName() ? ' class="me"' : ''}><span>${i === 0 ? '🏆' : (i + 1) + '.'} ${esc(x.n)}${x.n === myName() ? ' (you)' : ''}
+      <span style="color:var(--muted);font-size:14px;font-weight:400"> ${x.p.map(v => ((+v || 0) / 1000).toFixed(1) + 'k').join(' · ')}</span></span><b>${x.t.toLocaleString()}</b></div>`).join('')}</div>`;
 }
 function renderBanner() {
   const b = $('#chalBanner');
@@ -1198,6 +1319,7 @@ function showWaiting(d) {
   const r = d.room.round, ids = Object.keys(d.players), done = ids.filter(id => d.guesses[r + ':' + id]).length;
   if (guessMarker) guessMarker.setMap(map);
   $('#guessBtn').disabled = true; $('#guessBtn').textContent = 'Guess locked in ✓';
+  $('#resPanel').classList.remove('big');
   $('#resPanel').innerHTML = `<h2 style="font-size:20px">Guess locked in ✓</h2><div class="dist">Waiting for the others… <b>${done}/${ids.length}</b> guessed</div>
     ${isHost() ? '<div class="btns"><button id="endRoundBtn">End round now</button></div>' : ''}`;
   $('#resPanel').classList.add('on');
@@ -1241,13 +1363,15 @@ function showLiveResult(d) {
   map.fitBounds(b, 80);
   rows.sort((a, c) => ((c.g || {}).pts || 0) - ((a.g || {}).pts || 0));
   const last = r >= ROUNDS - 1;
-  $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:1px">Round ${r + 1} of ${ROUNDS} · Room ${esc(room.code)}</div>
+  $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:1px">Round ${r + 1} of ${ROUNDS} · Room ${esc(room.code)}</div>
     <div class="where" style="margin:4px 0 6px">📍 ${esc(R.desc || R.region)} · <a href="${mapsLink(R)}" target="_blank">open in Google Maps</a></div>
-    <div class="rounds">${rows.map(x => `<div><span><span style="color:${x.color}">●</span> ${esc(x.name)}${x.me ? ' (you)' : ''}</span><span>${x.g && x.g.km != null ? fmtDist(x.g.km) : 'no guess'} · <b>${((x.g || {}).pts || 0).toLocaleString()}</b></span></div>`).join('')}</div>
-    <div style="color:var(--muted);font-size:12px;margin-bottom:2px">Total after round ${r + 1}</div>
-    <div class="rounds">${standings(d, r).map((x, i) => `<div><span>${i + 1}. ${esc(x.name)}${x.me ? ' (you)' : ''}</span><b>${x.tot.toLocaleString()}</b></div>`).join('')}</div>
+    <div class="sub">This round</div>
+    <div class="rounds">${rows.map(x => `<div${x.me ? ' class="me"' : ''}><span><span style="color:${x.color}">●</span> ${esc(x.name)}${x.me ? ' (you)' : ''}</span><span>${x.g && x.g.km != null ? fmtDist(x.g.km) : 'no guess'} · <b>${((x.g || {}).pts || 0).toLocaleString()}</b></span></div>`).join('')}</div>
+    <div class="sub">Total after round ${r + 1}</div>
+    <div class="rounds">${standings(d, r).map((x, i) => `<div${x.me ? ' class="me"' : ''}><span>${i + 1}. ${esc(x.name)}${x.me ? ' (you)' : ''}</span><b>${x.tot.toLocaleString()}</b></div>`).join('')}</div>
     <div class="btns">${isHost() ? `<button class="primary" id="liveNext">${last ? 'Show final results' : 'Next round →'}</button>` : '<span class="help">Waiting for the host to continue…</span>'}</div>`;
-  $('#resPanel').classList.add('on');
+  $('#resPanel').classList.add('on', 'big');
+  showClue(R);
   if ($('#liveNext')) $('#liveNext').onclick = () => { $('#liveNext').disabled = true; api('next').then(pollRoom).catch(apiError); };
 }
 function showLiveFinal(d) {
@@ -1261,12 +1385,13 @@ function showLiveFinal(d) {
   clearResultLayers();
   const b = new G.LatLngBounds(); game.rounds.forEach((r, i) => drawRoundOnMap(r, i, b)); map.fitBounds(b, 60);
   const st = standings(d, ROUNDS - 1);
-  $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:1px">Final results · Room ${esc(d.room.code)}</div>
+  hideClue();
+  $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:1px">Final results · Room ${esc(d.room.code)}</div>
     <h2>🏆 ${esc(st[0] ? st[0].name : '')} wins!</h2>
-    <div class="rounds">${st.map((x, i) => `<div><span>${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.'} <span style="color:${x.color}">●</span> ${esc(x.name)}${x.me ? ' (you)' : ''}
-      <span style="color:var(--muted);font-size:12px"> ${x.per.map(v => (v / 1000).toFixed(1) + 'k').join(' · ')}</span></span><b>${x.tot.toLocaleString()}</b></div>`).join('')}</div>
+    <div class="rounds">${st.map((x, i) => `<div${x.me ? ' class="me"' : ''}><span>${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.'} <span style="color:${x.color}">●</span> ${esc(x.name)}${x.me ? ' (you)' : ''}
+      <span style="color:var(--muted);font-size:14px;font-weight:400"> ${x.per.map(v => (v / 1000).toFixed(1) + 'k').join(' · ')}</span></span><b>${x.tot.toLocaleString()}</b></div>`).join('')}</div>
     <div class="btns"><button class="primary" id="liveCopy">Copy results</button><button id="liveHome">⌂ Back to home</button></div>`;
-  $('#resPanel').classList.add('on');
+  $('#resPanel').classList.add('on', 'big');
   $('#liveCopy').onclick = () => copy(`Geo Clue live room ${d.room.code}\n` + st.map((x, i) => `${i + 1}. ${x.name} — ${x.tot.toLocaleString()}`).join('\n'));
   $('#liveHome').onclick = showHome;
 }
@@ -1297,6 +1422,7 @@ function renderLobby(d) {
   if ($('#lbMove')) { $('#lbMove').onchange = pushSettings; $('#lbTimer').onchange = pushSettings; }
   $('#lbLeave').onclick = () => { leaveRoom(); showHome(); };
 }
+$('#clueX').onclick = () => { clearTimeout(clueTimer); $('#clueCard').classList.remove('on'); };
 $('#hCreate').onclick = needKey(createRoom);
 $('#hJoin').onclick = needKey(() => joinRoom($('#hCode').value));
 $('#hCode').onkeydown = e => { if (e.key === 'Enter') $('#hJoin').click(); };
