@@ -17,6 +17,7 @@ const MAX_PLAYERS = 10;
 const ROUNDS = 5;
 const MAX_CHAT = 200;
 const HOST_SEEN_EVERY = 10000, HOST_GONE = 30000;   // host check-in write interval, and silence after which an active player may take over
+const HOST_AWAY_GONE = 5 * 60000;   // longer wait when the host's last check-in said their page was hidden (switched tab, locked phone)
 const LOCK_PLACEHOLDER_TTL = 30;
 const GAMES = ['geo', 'ntt', 'hh'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -38,7 +39,8 @@ const clean = (s, n) => String(s || '').replace(/[<>]/g, '').trim().slice(0, n);
 async function load(code) {
   const K = 'gc:room:' + code;
   const [room, players, guesses, chat, seen] = await redis([['GET', K], ['HGETALL', K + ':p'], ['HGETALL', K + ':g'], ['HGETALL', K + ':c'], ['GET', K + ':h']]);
-  return { hostSeen: +seen || 0, room: room ? JSON.parse(room) : null, players: hashToObj(players), guesses: hashToObj(guesses),
+  // the check-in key holds the time, plus "a" when the host's page was hidden at that check-in
+  return { hostSeen: parseInt(seen, 10) || 0, hostAway: /a$/.test(seen || ''), room: room ? JSON.parse(room) : null, players: hashToObj(players), guesses: hashToObj(guesses),
     chat: Object.values(hashToObj(chat)).sort((a, b) => a.ts - b.ts) };
 }
 const saveRoom = room => redis([['SET', 'gc:room:' + room.code, JSON.stringify(room), 'EX', TTL]]);
@@ -151,15 +153,18 @@ module.exports = async (req, res) => {
     if (!room) return fail(404, 'Room not found. It may have expired.');
 
     if (action === 'get') {
-      // host check-in / hand-off: the host's polls stamp hostSeen (at most every 10 s); if the host goes quiet for 30 s,
+      // host check-in / hand-off: the host's polls stamp hostSeen (at most every 10 s); if the host goes quiet for 30 s
+      // (5 min if their page was hidden at the last check-in, so looking away doesn't cost them host),
       // a joined player who is still active (lobby: any; play: guessed this or last round) becomes the host
       // Geo Clue only: the Name That Team / Hometown Heroes pages can't redraw after a host change
       if (id && (room.settings.game || 'geo') === 'geo' && (room.state === 'lobby' || room.state === 'play')) {
         // hostSeen lives in its own key (gc:room:CODE:h) so a check-in never rewrites the room JSON over a host action
         const now = Date.now(), seen = data.hostSeen || room.createdAt || 0, HK = K + ':h';
+        const away = body.away === true;
         if (id === room.hostId) {
-          if (now - seen > HOST_SEEN_EVERY) await redis([['SET', HK, String(now), 'EX', TTL]]);
-        } else if (now - seen > HOST_GONE && data.players[id] &&
+          // check in every 10 s, and straight away when the page is hidden or shown again
+          if (now - seen > HOST_SEEN_EVERY || away !== data.hostAway) await redis([['SET', HK, now + (away ? 'a' : ''), 'EX', TTL]]);
+        } else if (now - seen > (data.hostAway ? HOST_AWAY_GONE : HOST_GONE) && data.players[id] &&
             (room.state === 'lobby' || data.guesses[room.round + ':' + id] || data.guesses[(room.round - 1) + ':' + id])) {
           room.hostId = id; await redis([['SET', HK, String(now), 'EX', TTL]]); await saveRoom(room);
         }
@@ -220,6 +225,14 @@ module.exports = async (req, res) => {
       } else Object.assign(room, { round: room.round + 1, startedAt: Date.now() });
     } else if (action === 'endround') {
       room.forceEnd = room.round;
+    } else if (action === 'sethost') {
+      // host hands host to another player (Geo Clue only: the other pages can't redraw after a host change)
+      const to = clean(body.to, 40);
+      if ((room.settings.game || 'geo') !== 'geo') return fail(400, 'Not available in this game');
+      if (room.state === 'final') return fail(409, 'The game is over');
+      if (!data.players[to] || to === id) return fail(400, 'That player is not in this room');
+      room.hostId = to;
+      await redis([['SET', K + ':h', String(Date.now()), 'EX', TTL]]);   // fresh check-in so the new host isn't handed off at once
     } else if (action === 'settings') {
       if (room.state !== 'lobby') return fail(409, 'The game has already started');
       const s = body.settings || {};

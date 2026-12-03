@@ -56,6 +56,7 @@ function browser() {
   check('no page errors', b.errors.length === 0, b.errors);
   helpSection(b);
   await liveSection();
+  await giveHostSection();
   await boardSection();
   console.log(fails ? `\n${fails} FAILED` : '\nAll passed'); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error('ERR', e); process.exit(1); });
@@ -194,7 +195,9 @@ async function liveSection() {
   });
   const A = bs[0];
   check('lobby rows show an <svg badge', lobbyRows.every(rows => rows.length === 4 && rows.every(h => h.includes('<svg'))), lobbyRows[0][0] && lobbyRows[0][0].slice(0, 120));
-  check('lobby: host row says "host", no 👑 (nobody holds the crown yet)', lobbyRows.every(rows => /· host/.test(rows[0]) && !rows[0].includes('👑') && rows.slice(1).every(h => !/host/.test(h) && !h.includes('👑'))), lobbyRows[0]);
+  check('lobby: host row says "host", no 👑 (nobody holds the crown yet)', lobbyRows.every(rows => /· host/.test(rows[0]) && !rows[0].includes('👑') && rows.slice(1).every(h => !/· host/.test(h) && !h.includes('👑'))), lobbyRows[0]);
+  check('lobby: host sees "Make host" on every other row, not their own', /Make host/.test(lobbyRows[0].slice(1).join('')) && lobbyRows[0].slice(1).every(h => h.includes('Make host')) && !lobbyRows[0][0].includes('Make host'), lobbyRows[0]);
+  check('lobby: other players see no "Make host" buttons', lobbyRows.slice(1).every(rows => rows.every(h => !h.includes('Make host'))));
   check('round result totals show badges', (resultRows.match(/<svg/g) || []).length === 4);
   console.log('      final (Ann view):', A.panel().slice(0, 300));
   const ch = el => el && el.querySelector('.rkCh') ? el.querySelector('.rkCh').textContent.trim() : null;
@@ -270,7 +273,7 @@ async function liveSection() {
   db.set('gc:rk:crown', JSON.stringify({ pids: [PIDS.E], names: ['Eve'], at: 1 }));   // the host holds the crown
   const r3 = await playRoom([['Eve', PIDS.E, [1, 1, 1, 1, 1]], ['Fay', PIDS.F, [2, 2, 2, 2, 2]], ['<i>Gus</i>', PIDS.G, [3, 3, 3, 3, 3]]]);
   const p3 = r3.bs[0].panel();
-  check('lobby: crowned host shows 👑 and "host"; others neither', r3.lobbyRows.every(rows => rows[0].includes('👑') && /· host/.test(rows[0]) && rows.slice(1).every(h => !h.includes('👑') && !/host/.test(h))), r3.lobbyRows[0]);
+  check('lobby: crowned host shows 👑 and "host"; others neither', r3.lobbyRows.every(rows => rows[0].includes('👑') && /· host/.test(rows[0]) && rows.slice(1).every(h => !h.includes('👑') && !/· host/.test(h))), r3.lobbyRows[0]);
   check('3-player room: "Needs 4+ players to count toward ranks."', p3.includes('Needs 4+ players to count toward ranks.'), p3.slice(0, 200));
   check('3-player room: no rank change shown', !r3.bs[0].d.querySelector('#resPanel .rkCh'));
   check('player names are escaped (no <i> element from a name)', !r3.bs[0].d.querySelector('#resPanel i') && p3.includes('Gus'));
@@ -303,6 +306,26 @@ function boardBrowser(opts) {
   };
   w.eval(pageSrc);
   return { w, d, errors, calls, txt: () => d.querySelector('#hBoard').textContent.replace(/\s+/g, ' ').trim() };
+}
+async function giveHostSection() {
+  console.log('--- live room: host gives host away ---');
+  const bs = [['Ann', PIDS.A], ['Bob', PIDS.B]].map(([n, p]) => liveBrowser(n, p)); await sleep(50);
+  const [A, B] = bs;
+  A.d.querySelector('#hCreate').click(); await A.ready(); await sleep(100);
+  const code = A.d.querySelector('.rcode').textContent;
+  B.d.querySelector('#hCode').value = code; B.d.querySelector('#hJoin').click(); await sleep(50); await B.ready(); await sleep(50);
+  for (const b of bs) await b.poll();
+  const btn = A.d.querySelector('#lobbyBody .giveHost');
+  check('Ann sees a Make host button on Bob', btn && btn.dataset.name === 'Bob', btn && btn.outerHTML);
+  A.w.confirm = () => false; btn.click(); await sleep(30);
+  check('cancelled: Ann still host', JSON.parse(db.get('gc:room:' + code)).hostId === A.w.__t.live().data.room.hostId && !!A.d.querySelector('#lbStart'));
+  A.w.confirm = () => true; A.d.querySelector('#lobbyBody .giveHost').click(); await sleep(50);
+  for (const b of bs) await b.poll();
+  check('Ann: no Start button, waiting for host', !A.d.querySelector('#lbStart') && /Waiting for the host/.test(A.d.querySelector('#lobbyBody').textContent));
+  check('Bob: has Start button and Make host on Ann', !!B.d.querySelector('#lbStart') && B.d.querySelector('#lobbyBody .giveHost').dataset.name === 'Ann');
+  check('Bob told he is host', /host now/.test(B.d.querySelector('#toast').textContent), B.d.querySelector('#toast').textContent);
+  check('give host: no page errors', bs.every(b => !b.errors.length), bs.map(b => b.errors));
+  for (const b of bs) { b.w.__t.live() && b.w.eval('leaveRoom()'); }
 }
 async function boardSection() {
   console.log('--- Daily | Live switch ---');
