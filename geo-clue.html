@@ -55,7 +55,10 @@ nav button.on{background:var(--accent);color:#1a1300}
 .rounds div{display:flex;justify-content:space-between;gap:20px}
 .btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 /* bigger panel for live-room round standings and every final leaderboard */
-#resPanel.big{width:min(640px,94vw);padding:22px 28px;max-height:64vh;overflow:auto;font-size:17px}
+/* desktop: docked to the right so the map of everyone's guesses stays visible */
+#resPanel.big{left:auto;right:16px;top:60px;bottom:16px;transform:none;width:min(420px,40vw);min-width:0;padding:20px 22px;overflow:auto;font-size:17px;display:none;flex-direction:column}
+#resPanel.big.on{display:flex}
+#resPanel.big .btns{margin-top:auto;padding-top:8px}
 #resPanel.big h2{font-size:34px}
 #resPanel.big .where{font-size:15px}
 #resPanel.big .rounds{font-size:18px;gap:8px;margin:12px 0 16px}
@@ -74,6 +77,7 @@ nav button.on{background:var(--accent);color:#1a1300}
 #clueCard .ct{color:var(--accent);font-weight:800;font-size:14px;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;display:flex;align-items:center;gap:8px}
 #clueCard .ct .cf{width:28px;height:auto;border-radius:3px;box-shadow:0 0 0 1px #0006}
 #clueCard .cx{font-size:19px;line-height:1.4;font-weight:600}
+#resPanel.big.on ~ #clueCard{left:calc((100% - min(420px,40vw) - 16px) / 2);width:min(560px,calc(100% - min(420px,40vw) - 48px))}
 #clueCard .close{position:absolute;right:8px;top:8px;background:none;font-size:22px;padding:4px 9px;color:var(--muted)}
 #msg{position:absolute;inset:0;z-index:9;display:none;align-items:center;justify-content:center;text-align:center;padding:20px;background:var(--bg)}
 #msg.on{display:flex}
@@ -109,8 +113,9 @@ nav button.on{background:var(--accent);color:#1a1300}
   #mapPin{display:none}
   #chat{bottom:auto;top:96px}
   #resPanel{bottom:10px;min-width:0;width:92vw}
-  #resPanel.big{width:94vw;padding:16px 16px;max-height:58vh}
+  #resPanel.big{left:50%;right:auto;top:auto;bottom:10px;transform:translateX(-50%);width:94vw;padding:16px 16px;max-height:52vh}
   #resPanel.big .rounds{font-size:16px}
+  #resPanel.big.on ~ #clueCard{left:50%;width:94vw}
   #clueCard{top:50px;gap:10px;padding:10px 38px 10px 10px}
   #clueCard .cart{width:112px;height:77px}#clueCard .cart svg{width:112px;height:77px}
   #clueCard .cx{font-size:16px}
@@ -906,6 +911,8 @@ function drawRoundOnMap(r, i, bounds) {
     resultLayers.push(g, line); bounds.extend(g.getPosition());
   }
 }
+// Room for the side panel when fitting the map, so no pin hides under it (wide screens only).
+function sidePad(p) { const el = $('#game'), w = el ? el.clientWidth : innerWidth; return w > 700 ? { top: p, bottom: p, left: p, right: Math.min(420, w * 0.4) + 16 + p } : { top: p + 40, bottom: Math.round(innerHeight * 0.52) + 10, left: p / 2, right: p / 2 }; }
 function mapsLink(r) { return `https://www.google.com/maps/@?api=1&map_action=pano&pano=${encodeURIComponent(r.pano)}`; }
 function showResult() {
   const r = game.rounds[game.idx];
@@ -936,7 +943,7 @@ function showFinal() {
   $('#block').classList.remove('on');
   $('#mapBox').classList.add('result');
   clearResultLayers();
-  const b = new G.LatLngBounds(); game.rounds.forEach((r, i) => drawRoundOnMap(r, i, b)); map.fitBounds(b, 60);
+  const b = new G.LatLngBounds(); game.rounds.forEach((r, i) => drawRoundOnMap(r, i, b)); map.fitBounds(b, sidePad(50));
   const t = total(); hideClue();
   $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:1px">Final score · ${modeLabel()}</div><h2>${t.toLocaleString()} <span style="font-size:15px;color:var(--muted)">/ 25,000</span></h2>
     <div class="bar"><div style="width:${t / 250}%"></div></div>
@@ -1667,7 +1674,7 @@ function showLiveResult(d) {
     const line = new G.Polyline({ map, path: [{ lat: x.g.lat, lng: x.g.lng }, { lat: R.lat, lng: R.lng }], geodesic: true, strokeColor: x.color, strokeOpacity: .8, strokeWeight: 2 });
     resultLayers.push(m, line); b.extend(m.getPosition());
   });
-  map.fitBounds(b, 80);
+  map.fitBounds(b, sidePad(60));
   rows.sort((a, c) => ((c.g || {}).pts || 0) - ((a.g || {}).pts || 0));
   const last = r >= ROUNDS - 1;
   $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:1px">Round ${r + 1} of ${ROUNDS} · Room ${esc(room.code)}</div>
@@ -1691,7 +1698,7 @@ function showLiveFinal(d) {
   $('#block').classList.remove('on');
   $('#mapBox').classList.add('result');
   clearResultLayers();
-  const b = new G.LatLngBounds(); game.rounds.forEach((r, i) => drawRoundOnMap(r, i, b)); map.fitBounds(b, 60);
+  const b = new G.LatLngBounds(); game.rounds.forEach((r, i) => drawRoundOnMap(r, i, b)); map.fitBounds(b, sidePad(50));
   const st = standings(d, ROUNDS - 1);
   hideClue();
   // rank change: room.ranked is saved together with state 'final', so it is in this same d
