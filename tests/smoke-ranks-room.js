@@ -13,6 +13,7 @@ function run(c) {
   cmds++; const [op, k, ...a] = c;
   switch (op) {
     case 'GET': return db.has(k) ? db.get(k) : null;
+    case 'DEL': return db.delete(k) ? 1 : 0;
     case 'SET': { if (a.includes('NX') && db.has(k)) return null; db.set(k, String(a[0])); return 'OK'; }
     case 'HSET': { hash(k)[a[0]] = String(a[1]); return 1; }
     case 'HSETNX': { const h = hash(k); if (a[0] in h) return 0; h[a[0]] = String(a[1]); return 1; }
@@ -423,7 +424,7 @@ const starsOf = pid => { const h = db.get('gc:rk:stars') || {}; return pid in h 
       const prev = global.fetch; let held = null;
       global.fetch = async (u, o) => {
         const body = JSON.parse(o.body);
-        if (!held && body.length === 5 && body[0][1] === 'gc:room:' + hc) { // the get's load pipeline: run it, then pause
+        if (!held && body.length === 6 && body[0][1] === 'gc:room:' + hc) { // the get's load pipeline: run it, then pause
           const out = await prev(u, o); held = true;
           await callApi({ action: 'next', code: hc, id: 'sessA' }); // host next lands between the get's read and its write
           return out;
@@ -481,6 +482,33 @@ const starsOf = pid => { const h = db.get('gc:rk:stars') || {}; return pid in h 
       r = await callApi({ action: 'sethost', code: nc, id: 'sessA', to: 'sessB' });
       check('ntt room: give host refused', r.status === 400 && roomOf(nc).hostId === 'sessA', [r.status, roomOf(nc).hostId]);
     }
+
+    console.log('  player asks the host to hand host on');
+    db.clear();
+    hc = await mk(four(), false);
+    r = await callApi({ action: 'askhost', code: hc, id: 'sessA', to: 'sessB' });
+    check('host cannot ask (uses sethost)', r.status === 400, r.status);
+    r = await callApi({ action: 'askhost', code: hc, id: 'sessB', to: 'sessA' });
+    check('cannot ask to make the host the host', r.status === 400, r.status);
+    r = await callApi({ action: 'askhost', code: hc, id: 'sessB', to: 'sessC' });
+    check('B asks for C: stored, room JSON not rewritten', r.status === 200 && JSON.parse(db.get('gc:room:' + hc + ':a')).to === 'sessC' && roomOf(hc).hostId === 'sessA', [r.status, db.get('gc:room:' + hc + ':a')]);
+    r = await callApi({ action: 'get', code: hc, id: 'sessA' });
+    check('host get returns hostAsk', r.j.hostAsk && r.j.hostAsk.from === 'sessB' && r.j.hostAsk.to === 'sessC', r.j.hostAsk);
+    r = await callApi({ action: 'askhost', code: hc, id: 'sessD', to: 'sessD' });
+    check('second asker refused while one is open', r.status === 409, r.status);
+    r = await callApi({ action: 'askhost', code: hc, id: 'sessB', to: 'sessB' });
+    check('same asker too soon: 429', r.status === 429, r.status);
+    r = await callApi({ action: 'denyhost', code: hc, id: 'sessB' });
+    check('non-host cannot deny', r.status === 403, r.status);
+    r = await callApi({ action: 'denyhost', code: hc, id: 'sessA' });
+    check('host says no: request cleared, still host', r.status === 200 && !db.get('gc:room:' + hc + ':a') && roomOf(hc).hostId === 'sessA', [r.status, db.get('gc:room:' + hc + ':a')]);
+    T += 6000;
+    r = await callApi({ action: 'askhost', code: hc, id: 'sessD', to: 'sessD' });
+    check('D asks to be host', r.status === 200, r.status);
+    r = await callApi({ action: 'sethost', code: hc, id: 'sessA', to: 'sessD' });
+    check('host says yes: D is host, request cleared', r.status === 200 && roomOf(hc).hostId === 'sessD' && !db.get('gc:room:' + hc + ':a'), [r.status, roomOf(hc).hostId]);
+    r = await callApi({ action: 'askhost', code: hc, id: 'nobody', to: 'sessB' });
+    check('outsider cannot ask', r.status === 403, r.status);
 
     console.log('  old room without hostSeen');
     db.clear();

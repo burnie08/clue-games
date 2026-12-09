@@ -1526,6 +1526,20 @@ $('#chatForm').onsubmit = async e => {
   try { await api('chat', { text }); pollRoom(); } catch (err) { inp.value = text; apiError(err); }
 };
 const isHost = () => live && live.data && live.data.room.hostId === sessId();
+// a player's open request for the host to hand host on (null once answered, stale after 60 s, or pointless)
+function openAsk(d) {
+  const a = d.hostAsk;
+  if (!a || !d.players[a.from] || !d.players[a.to] || a.to === d.room.hostId || d.now - a.at > 60000) return null;
+  return a;
+}
+// tell a player who asked for a host change how it went
+function askResult(d) {
+  const m = live.myAsk; if (!m) return;
+  const a = openAsk(d), mine = a && a.from === sessId();
+  if (mine) { m.seen = true; return; }
+  if (d.room.hostId === m.to) { live.myAsk = null; if (m.to !== sessId()) toast(`${(d.players[m.to] || {}).name || 'They'} is the host now`); return; }
+  if (m.seen || Date.now() - m.at > 15000) { live.myAsk = null; toast(Date.now() - m.at > 55000 ? "The host didn't answer" : 'The host said no'); }
+}
 // tell the room straight away when the page is hidden (switched tab, locked phone) or shown again,
 // so the server gives a host who only looked away 5 minutes instead of 30 seconds before handing host on
 document.addEventListener('visibilitychange', () => {
@@ -1560,6 +1574,8 @@ async function pollRoom() {
   live.data = d; live.skew = d.now - Date.now();
   const room = d.room;
   if (wasHost === false && isHost()) { toast("You're the host now"); }
+  askResult(d);
+  if (isHost() && room.state === 'lobby') { const a = openAsk(d); if (a && live.askSeen !== a.at) { live.askSeen = a.at; toast(`${(d.players[a.from] || {}).name || 'A player'} asked about host`); } }
   if (otherGame(room, room.code)) { clearInterval(pollId); return; }
   drawChat(d);
   if (room.state === 'lobby') return renderLobby(d);
@@ -1741,7 +1757,8 @@ function showLiveFinal(d) {
 }
 function renderLobby(d) {
   const room = d.room, ids = Object.keys(d.players), host = room.hostId === sessId();
-  const sig = JSON.stringify([ids, ids.map(id => d.players[id].name), room.settings, room.hostId, d.ranks || null, d.crown || null]);
+  const ask = openAsk(d), nameOf = id => esc((d.players[id] || {}).name || 'Someone');
+  const sig = JSON.stringify([ids, ids.map(id => d.players[id].name), room.settings, room.hostId, d.ranks || null, d.crown || null, host && ask]);
   if (live.lobbySig === sig && $('#lobby').classList.contains('on')) return;
   live.lobbySig = sig;
   const opt = (list, val) => list.map(([k, n]) => `<option value="${k}" ${String(k) === String(val) ? 'selected' : ''}>${n}</option>`).join('');
@@ -1750,7 +1767,9 @@ function renderLobby(d) {
     <p class="tag" style="margin:0">Room code</p><div class="rcode">${esc(room.code)}</div>
     <div style="display:flex;gap:6px;margin:10px 0 16px"><input readonly value="${esc(link)}" id="lbLink"><button id="lbCopy">Copy invite</button></div>
     <div class="today" style="display:block"><b>Players (${ids.length}/10)</b>
-      <div class="rounds" style="margin:8px 0 0">${ids.map((id, i) => `<div><span><span style="color:${COLORS[i % COLORS.length]}">●</span> ${esc(d.players[id].name)}${roomTag(d, id)}${id === room.hostId ? '<span class="help"> · host</span>' : ''}${id === sessId() ? ' (you)' : ''}</span>${host && id !== sessId() ? `<button class="giveHost" data-id="${esc(id)}" data-name="${esc(d.players[id].name)}">Make host</button>` : ''}</div>`).join('')}</div></div>
+      <div class="rounds" style="margin:8px 0 0">${ids.map((id, i) => `<div><span><span style="color:${COLORS[i % COLORS.length]}">●</span> ${esc(d.players[id].name)}${roomTag(d, id)}${id === room.hostId ? '<span class="help"> · host</span>' : ''}${id === sessId() ? ' (you)' : ''}</span>${id !== room.hostId ? `<button class="giveHost" data-id="${esc(id)}" data-name="${esc(d.players[id].name)}">Make host</button>` : ''}</div>`).join('')}</div></div>
+    ${host && ask ? `<div class="today hostAsk" style="display:block"><b>${nameOf(ask.from)}</b> ${ask.from === ask.to ? 'asks to be the host' : `asks to make <b>${nameOf(ask.to)}</b> the host`}.
+      <div class="hbtns" style="margin-top:8px"><button class="primary" id="askYes">Yes</button><button id="askNo">No</button></div></div>` : ''}
     ${host ? `<div class="grid2" style="text-align:left;margin:0 0 6px">
         <div><div class="help">Movement</div><select id="lbMove">${opt(Object.entries(MOVES), room.settings.move)}</select></div>
         <div><div class="help">Round timer</div><select id="lbTimer">${opt(LIVE_TIMERS.map(t => [t, timerName(t)]), room.settings.timer)}</select></div></div>
@@ -1766,10 +1785,23 @@ function renderLobby(d) {
   if ($('#lbMove')) { $('#lbMove').onchange = pushSettings; $('#lbTimer').onchange = pushSettings; }
   $('#lbLeave').onclick = () => { leaveRoom(); showHome(); };
   document.querySelectorAll('#lobbyBody .giveHost').forEach(b => b.onclick = () => {
-    if (!confirm(`Make ${b.dataset.name} the host? You'll stop being host.`)) return;
+    const me = b.dataset.id === sessId(), who = me ? 'you' : b.dataset.name;
+    if (host) {
+      if (!confirm(`Make ${b.dataset.name} the host? You'll stop being host.`)) return;
+      b.disabled = true;
+      api('sethost', { to: b.dataset.id }).then(() => { toast(`${b.dataset.name} is the host now`); pollRoom(); }).catch(e => { b.disabled = false; apiError(e); });
+      return;
+    }
+    // not the host: ask the host, who answers yes or no
+    if (!confirm(`Ask the host to make ${who} the host?`)) return;
     b.disabled = true;
-    api('sethost', { to: b.dataset.id }).then(() => { toast(`${b.dataset.name} is the host now`); pollRoom(); }).catch(e => { b.disabled = false; apiError(e); });
+    api('askhost', { to: b.dataset.id }).then(() => { live.myAsk = { to: b.dataset.id, seen: false, at: Date.now() }; toast('Asked the host'); pollRoom(); })
+      .catch(e => apiError(e)).finally(() => { b.disabled = false; });
   });
+  if ($('#askYes')) {
+    $('#askYes').onclick = () => { $('#askYes').disabled = true; api('sethost', { to: ask.to }).then(pollRoom).catch(apiError); };
+    $('#askNo').onclick = () => { $('#askNo').disabled = true; api('denyhost').then(pollRoom).catch(apiError); };
+  }
 }
 $('#clueX').onclick = () => { clearTimeout(clueTimer); $('#clueCard').classList.remove('on'); };
 $('#hCreate').onclick = needKey(createRoom);
