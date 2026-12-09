@@ -436,6 +436,52 @@ const starsOf = pid => { const h = db.get('gc:rk:stars') || {}; return pid in h 
     }
     check('host next racing a check-in is not undone (round 1)', roomOf(hc).round === 1 && roomOf(hc).state === 'play', [roomOf(hc).round, roomOf(hc).state]);
 
+    console.log('  host only looked away (page hidden)');
+    db.clear();
+    hc = await mk(four(), false);
+    {
+      const t1 = T;
+      T = t1 + 2000; await callApi({ action: 'get', code: hc, id: 'sessA', away: true });
+      check('hidden host checks in at once, marked away', db.get('gc:room:' + hc + ':h') === (t1 + 2000) + 'a', db.get('gc:room:' + hc + ':h'));
+      T = t1 + 2000 + 60000; await callApi({ action: 'get', code: hc, id: 'sessB' });
+      check('away host silent 60s: keeps host', roomOf(hc).hostId === 'sessA', roomOf(hc).hostId);
+      T = t1 + 2000 + 4 * 60000; await callApi({ action: 'get', code: hc, id: 'sessB' });
+      check('away host silent 4 min: keeps host', roomOf(hc).hostId === 'sessA', roomOf(hc).hostId);
+      T = t1 + 2000 + 4 * 60000 + 1000; await callApi({ action: 'get', code: hc, id: 'sessA' });
+      check('host back: check-in at once, away cleared', db.get('gc:room:' + hc + ':h') === String(T), db.get('gc:room:' + hc + ':h'));
+      T += 31000; await callApi({ action: 'get', code: hc, id: 'sessB' });
+      check('visible host silent 31s: B takes host (as before)', roomOf(hc).hostId === 'sessB', roomOf(hc).hostId);
+      db.clear();
+      hc = await mk(four(), false);
+      await callApi({ action: 'get', code: hc, id: 'sessA', away: true });
+      T += 5 * 60000 + 1000; await callApi({ action: 'get', code: hc, id: 'sessB' });
+      check('away host silent 5+ min: B takes host', roomOf(hc).hostId === 'sessB', roomOf(hc).hostId);
+    }
+
+    console.log('  host gives host to another player');
+    db.clear();
+    hc = await mk(four(), false);
+    r = await callApi({ action: 'sethost', code: hc, id: 'sessB', to: 'sessC' });
+    check('non-host cannot give host', r.status === 403 && roomOf(hc).hostId === 'sessA', [r.status, roomOf(hc).hostId]);
+    r = await callApi({ action: 'sethost', code: hc, id: 'sessA', to: 'nobody' });
+    check('cannot give host to someone not in the room', r.status === 400 && roomOf(hc).hostId === 'sessA', [r.status, roomOf(hc).hostId]);
+    T += 20000;
+    r = await callApi({ action: 'sethost', code: hc, id: 'sessA', to: 'sessC' });
+    check('host gives host to C, check-in refreshed', r.status === 200 && roomOf(hc).hostId === 'sessC' && db.get('gc:room:' + hc + ':h') === String(T), [r.status, roomOf(hc).hostId, db.get('gc:room:' + hc + ':h')]);
+    r = await callApi({ action: 'start', code: hc, id: 'sessA' });
+    check('old host can no longer start', r.status === 403, r.status);
+    r = await callApi({ action: 'start', code: hc, id: 'sessC' });
+    check('new host can start', r.status === 200 && roomOf(hc).state === 'play', [r.status, roomOf(hc).state]);
+    r = await callApi({ action: 'sethost', code: hc, id: 'sessC', to: 'sessA' });
+    check('can give host back during play', r.status === 200 && roomOf(hc).hostId === 'sessA', [r.status, roomOf(hc).hostId]);
+    {
+      const rr = await callApi({ action: 'create', id: 'sessA', name: 'A', pid: P('a'), settings: { game: 'ntt' }, rounds: ROUNDS });
+      const nc = rr.j.code;
+      await callApi({ action: 'join', code: nc, id: 'sessB', name: 'B', pid: P('b'), game: 'ntt' });
+      r = await callApi({ action: 'sethost', code: nc, id: 'sessA', to: 'sessB' });
+      check('ntt room: give host refused', r.status === 400 && roomOf(nc).hostId === 'sessA', [r.status, roomOf(nc).hostId]);
+    }
+
     console.log('  old room without hostSeen');
     db.clear();
     hc = await mk(four(), false);

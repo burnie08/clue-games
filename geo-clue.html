@@ -53,6 +53,7 @@ nav button.on{background:var(--accent);color:#1a1300}
 .bar div{height:100%;background:var(--accent)}
 .rounds{display:flex;flex-direction:column;gap:4px;text-align:left;font-size:14px;margin:8px 0 12px}
 .rounds div{display:flex;justify-content:space-between;gap:20px}
+.rounds .giveHost{padding:2px 10px;font-size:12px;flex:none}
 .btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 /* bigger panel for live-room round standings and every final leaderboard */
 /* desktop: docked to the right so the map of everyone's guesses stays visible */
@@ -1525,6 +1526,14 @@ $('#chatForm').onsubmit = async e => {
   try { await api('chat', { text }); pollRoom(); } catch (err) { inp.value = text; apiError(err); }
 };
 const isHost = () => live && live.data && live.data.room.hostId === sessId();
+// tell the room straight away when the page is hidden (switched tab, locked phone) or shown again,
+// so the server gives a host who only looked away 5 minutes instead of 30 seconds before handing host on
+document.addEventListener('visibilitychange', () => {
+  if (!live || !live.code) return;
+  if (!document.hidden) { pollRoom(); return; }
+  try { fetch('api/room', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'get', code: live.code, id: sessId(), pid: pid(), name: settings.name, away: true }) }).catch(() => {}); } catch (e) {}
+});
 function roundOver(d) {
   const room = d.room, r = room.round, ids = Object.keys(d.players);
   if (room.forceEnd === r) return true;
@@ -1543,7 +1552,7 @@ async function pollRoom() {
   if (!live || live.busy) return;
   live.busy = true;
   let d;
-  try { d = await api('get'); live.errs = 0; }
+  try { d = await api('get', { away: !!document.hidden }); live.errs = 0; }
   catch (e) { if (live && ++live.errs >= 5) { leaveRoom(); showHome(); apiError(e); } return; }
   finally { if (live) live.busy = false; }
   if (!live || d.room.code !== live.code) return;
@@ -1741,7 +1750,7 @@ function renderLobby(d) {
     <p class="tag" style="margin:0">Room code</p><div class="rcode">${esc(room.code)}</div>
     <div style="display:flex;gap:6px;margin:10px 0 16px"><input readonly value="${esc(link)}" id="lbLink"><button id="lbCopy">Copy invite</button></div>
     <div class="today" style="display:block"><b>Players (${ids.length}/10)</b>
-      <div class="rounds" style="margin:8px 0 0">${ids.map((id, i) => `<div><span><span style="color:${COLORS[i % COLORS.length]}">●</span> ${esc(d.players[id].name)}${roomTag(d, id)}${id === room.hostId ? '<span class="help"> · host</span>' : ''}${id === sessId() ? ' (you)' : ''}</span></div>`).join('')}</div></div>
+      <div class="rounds" style="margin:8px 0 0">${ids.map((id, i) => `<div><span><span style="color:${COLORS[i % COLORS.length]}">●</span> ${esc(d.players[id].name)}${roomTag(d, id)}${id === room.hostId ? '<span class="help"> · host</span>' : ''}${id === sessId() ? ' (you)' : ''}</span>${host && id !== sessId() ? `<button class="giveHost" data-id="${esc(id)}" data-name="${esc(d.players[id].name)}">Make host</button>` : ''}</div>`).join('')}</div></div>
     ${host ? `<div class="grid2" style="text-align:left;margin:0 0 6px">
         <div><div class="help">Movement</div><select id="lbMove">${opt(Object.entries(MOVES), room.settings.move)}</select></div>
         <div><div class="help">Round timer</div><select id="lbTimer">${opt(LIVE_TIMERS.map(t => [t, timerName(t)]), room.settings.timer)}</select></div></div>
@@ -1756,6 +1765,11 @@ function renderLobby(d) {
   const pushSettings = () => api('settings', { settings: { move: $('#lbMove').value, timer: +$('#lbTimer').value } }).then(pollRoom).catch(apiError);
   if ($('#lbMove')) { $('#lbMove').onchange = pushSettings; $('#lbTimer').onchange = pushSettings; }
   $('#lbLeave').onclick = () => { leaveRoom(); showHome(); };
+  document.querySelectorAll('#lobbyBody .giveHost').forEach(b => b.onclick = () => {
+    if (!confirm(`Make ${b.dataset.name} the host? You'll stop being host.`)) return;
+    b.disabled = true;
+    api('sethost', { to: b.dataset.id }).then(() => { toast(`${b.dataset.name} is the host now`); pollRoom(); }).catch(e => { b.disabled = false; apiError(e); });
+  });
 }
 $('#clueX').onclick = () => { clearTimeout(clueTimer); $('#clueCard').classList.remove('on'); };
 $('#hCreate').onclick = needKey(createRoom);
