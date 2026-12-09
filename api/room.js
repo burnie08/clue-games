@@ -38,9 +38,10 @@ const clean = (s, n) => String(s || '').replace(/[<>]/g, '').trim().slice(0, n);
 
 async function load(code) {
   const K = 'gc:room:' + code;
-  const [room, players, guesses, chat, seen] = await redis([['GET', K], ['HGETALL', K + ':p'], ['HGETALL', K + ':g'], ['HGETALL', K + ':c'], ['GET', K + ':h']]);
+  const [room, players, guesses, chat, seen, ask] = await redis([['GET', K], ['HGETALL', K + ':p'], ['HGETALL', K + ':g'], ['HGETALL', K + ':c'], ['GET', K + ':h'], ['GET', K + ':a']]);
+  let hostAsk = null; try { hostAsk = ask ? JSON.parse(ask) : null; } catch (e) {}
   // the check-in key holds the time, plus "a" when the host's page was hidden at that check-in
-  return { hostSeen: parseInt(seen, 10) || 0, hostAway: /a$/.test(seen || ''), room: room ? JSON.parse(room) : null, players: hashToObj(players), guesses: hashToObj(guesses),
+  return { hostSeen: parseInt(seen, 10) || 0, hostAway: /a$/.test(seen || ''), hostAsk, room: room ? JSON.parse(room) : null, players: hashToObj(players), guesses: hashToObj(guesses),
     chat: Object.values(hashToObj(chat)).sort((a, b) => a.ts - b.ts) };
 }
 const saveRoom = room => redis([['SET', 'gc:room:' + room.code, JSON.stringify(room), 'EX', TTL]]);
@@ -209,8 +210,28 @@ module.exports = async (req, res) => {
       return res.status(200).json({ ok: true });
     }
 
+    if (action === 'askhost') {
+      // a player asks the host to hand host to someone (themselves included); the host answers yes (sethost) or no (denyhost).
+      // Kept in its own key (gc:room:CODE:a, gone after 60 s) so a player never rewrites the room JSON over a host action
+      const to = clean(body.to, 40), ask = data.hostAsk;
+      if ((room.settings.game || 'geo') !== 'geo') return fail(400, 'Not available in this game');
+      if (room.state === 'final') return fail(409, 'The game is over');
+      if (!data.players[id]) return fail(403, 'Not in this room');
+      if (id === room.hostId) return fail(400, 'You are the host');
+      if (!data.players[to] || to === room.hostId) return fail(400, 'That player is not in this room');
+      if (ask && ask.from === id && Date.now() - ask.at < 5000) return fail(429, 'Slow down a little');
+      // one open request at a time, so a second ask can't wipe out the first before the host answers
+      if (ask && ask.from !== id && data.players[ask.from] && data.players[ask.to] && ask.to !== room.hostId) return fail(409, 'Someone already asked. Try again in a minute.');
+      await redis([['SET', K + ':a', JSON.stringify({ from: id, to, at: Date.now() }), 'EX', 60]]);
+      return res.status(200).json({ ok: true });
+    }
+
     // host-only actions
     if (id !== room.hostId) return fail(403, 'Only the host can do that');
+    if (action === 'denyhost') {
+      await redis([['DEL', K + ':a']]);
+      return res.status(200).json({ ok: true });
+    }
     if (action === 'start') {
       if (room.state !== 'lobby') return res.status(200).json({ ok: true });
       Object.assign(room, { state: 'play', round: 0, startedAt: Date.now() });
@@ -232,7 +253,7 @@ module.exports = async (req, res) => {
       if (room.state === 'final') return fail(409, 'The game is over');
       if (!data.players[to] || to === id) return fail(400, 'That player is not in this room');
       room.hostId = to;
-      await redis([['SET', K + ':h', String(Date.now()), 'EX', TTL]]);   // fresh check-in so the new host isn't handed off at once
+      await redis([['SET', K + ':h', String(Date.now()), 'EX', TTL], ['DEL', K + ':a']]);   // fresh check-in so the new host isn't handed off at once; any open request is answered
     } else if (action === 'settings') {
       if (room.state !== 'lobby') return fail(409, 'The game has already started');
       const s = body.settings || {};

@@ -92,6 +92,7 @@ function run(c) {
   const [op, k, ...a] = c;
   switch (op) {
     case 'GET': return db.has(k) ? db.get(k) : null;
+    case 'DEL': return db.delete(k) ? 1 : 0;
     case 'SET': { if (a.includes('NX') && db.has(k)) return null; db.set(k, String(a[0])); return 'OK'; }
     case 'HSET': { hashOf(k)[a[0]] = String(a[1]); return 1; }
     case 'HSETNX': { const h = hashOf(k); if (a[0] in h) return 0; h[a[0]] = String(a[1]); return 1; }
@@ -197,7 +198,7 @@ async function liveSection() {
   check('lobby rows show an <svg badge', lobbyRows.every(rows => rows.length === 4 && rows.every(h => h.includes('<svg'))), lobbyRows[0][0] && lobbyRows[0][0].slice(0, 120));
   check('lobby: host row says "host", no 👑 (nobody holds the crown yet)', lobbyRows.every(rows => /· host/.test(rows[0]) && !rows[0].includes('👑') && rows.slice(1).every(h => !/· host/.test(h) && !h.includes('👑'))), lobbyRows[0]);
   check('lobby: host sees "Make host" on every other row, not their own', /Make host/.test(lobbyRows[0].slice(1).join('')) && lobbyRows[0].slice(1).every(h => h.includes('Make host')) && !lobbyRows[0][0].includes('Make host'), lobbyRows[0]);
-  check('lobby: other players see no "Make host" buttons', lobbyRows.slice(1).every(rows => rows.every(h => !h.includes('Make host'))));
+  check('lobby: other players see "Make host" on every row except the host row', lobbyRows.slice(1).every(rows => !rows[0].includes('Make host') && rows.slice(1).every(h => h.includes('Make host'))));
   check('round result totals show badges', (resultRows.match(/<svg/g) || []).length === 4);
   console.log('      final (Ann view):', A.panel().slice(0, 300));
   const ch = el => el && el.querySelector('.rkCh') ? el.querySelector('.rkCh').textContent.trim() : null;
@@ -325,6 +326,29 @@ async function giveHostSection() {
   check('Bob: has Start button and Make host on Ann', !!B.d.querySelector('#lbStart') && B.d.querySelector('#lobbyBody .giveHost').dataset.name === 'Ann');
   check('Bob told he is host', /host now/.test(B.d.querySelector('#toast').textContent), B.d.querySelector('#toast').textContent);
   check('give host: no page errors', bs.every(b => !b.errors.length), bs.map(b => b.errors));
+
+  console.log('--- live room: player asks the host ---');
+  // Bob is host now. Ann asks to be host again; Bob says no, then Ann asks again and Bob says yes
+  const askBtn = (b, name) => [...b.d.querySelectorAll('#lobbyBody .giveHost')].find(x => x.dataset.name === name);
+  check('Ann (not host) sees Make host on her own row', !!askBtn(A, 'Ann'));
+  A.w.confirm = () => true; askBtn(A, 'Ann').click(); await sleep(50);
+  check('Ann told the host was asked', /Asked the host/.test(A.d.querySelector('#toast').textContent), A.d.querySelector('#toast').textContent);
+  await B.poll();
+  check('Bob sees the request with Yes / No', /Ann asks to be the host/.test(B.d.querySelector('#lobbyBody').textContent) && !!B.d.querySelector('#askYes'), B.d.querySelector('#lobbyBody .hostAsk') && B.d.querySelector('#lobbyBody .hostAsk').textContent.replace(/\s+/g, ' '));
+  await A.poll();
+  check('Ann does not see the Yes / No box', !A.d.querySelector('#askYes'));
+  B.d.querySelector('#askNo').click(); await sleep(50);
+  for (const b of bs) await b.poll();
+  check('No: Bob still host, box gone', JSON.parse(db.get('gc:room:' + code)).hostId === B.w.eval('sessId()') && !!B.d.querySelector('#lbStart') && !B.d.querySelector('#askYes'));
+  check('Ann told the host said no', /said no/.test(A.d.querySelector('#toast').textContent), A.d.querySelector('#toast').textContent);
+  await sleep(5100);
+  askBtn(A, 'Ann').click(); await sleep(50);
+  await B.poll();
+  B.d.querySelector('#askYes').click(); await sleep(50);
+  for (const b of bs) await b.poll();
+  check('Yes: Ann is host again, has Start', !!A.d.querySelector('#lbStart') && !B.d.querySelector('#lbStart'));
+  check('Ann told she is host', /host now/.test(A.d.querySelector('#toast').textContent), A.d.querySelector('#toast').textContent);
+  check('ask: no page errors', bs.every(b => !b.errors.length), bs.map(b => b.errors));
   for (const b of bs) { b.w.__t.live() && b.w.eval('leaveRoom()'); }
 }
 async function boardSection() {
