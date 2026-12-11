@@ -25,8 +25,9 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 | `api/room.js` | Vercel function: live rooms for all three Street View games (`settings.game` = `geo` / `ntt` / `hh` says which page a room belongs to), stored in Upstash Redis |
 | `api/tmdb.js` | Vercel function: passes Reel Clue's TMDB lookups through using `TMDB_KEY`, so players need no key and the key stays hidden. Only allows configuration, discover/search movie and movie/ID |
 | `api/usage.js` | Vercel function: shared monthly Street View counter for all players (Redis key `gc:usage:YYYY-MM`, UTC month) |
-| `api/board.js` | Vercel function: Geo Clue daily leaderboard (week / month / all-time average), plus the Live board (`?live=1`) from the `gc:rk:*` keys. Stored in Upstash Redis |
+| `api/board.js` | Vercel function: Geo Clue Office Standings (`?live=1` → crown, people, Hall of Fame holders, your own bests) and one record's full list (`?live=1&hof=ID`), read from the `gc:rk:*` keys in Upstash Redis. The old daily read/submit code is still in the file but the page no longer uses it |
 | `lib/ranks.js` | Pure rank math (ladder, placing points, floor, week/month scores, date keys) shared by `api/room.js` and `api/board.js`. The page keeps its own copy of the ladder; `test-ranks.js` checks the two match |
+| `lib/hof.js` | Pure Hall of Fame maths used by `api/room.js` `awardGame`: per-game stats (closest, fastest, margin, comeback), award counts, "is this better", top-of-list picking, which records a game broke. `test-hof.js` checks it |
 | `tests/` | Smoke tests that run the games in a fake browser with fake APIs (see Testing) |
 
 ## How it's built
@@ -52,15 +53,23 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 - Google Maps is only loaded when a Geo Clue game starts (not on its home screen).
 - Geo Clue skips short isolated roads: `notIsolated()` looks for coverage 5 km away in 12 directions (metadata, free) and needs 2+ hits. If every try fails, it keeps the first spot found.
 - Upstash free plan: 500K commands/month. The usage counter adds ~1 command per Street View load and per home/settings view. Live rooms poll every 2s, and every room `get` costs ~9 commands (6 to load the room + 3 for rank badges on geo rooms with device ids; Name That Team / Hometown Heroes skip the 3). A 4-player, 5-minute Geo Clue game is ~5K commands; if all four keep the tab open for the 15-minute post-game chat polling (every 5s) that adds ~6K more, so ~6–12K per game.
-- Leaderboard: one home visit = a daily board GET (~16 commands) + a Live board GET (~13), each reused for up to a minute (a successful post forces a fresh daily one); each finished daily = 1 POST (~10 commands, once per device per day).
+- Office Standings: one home visit = one Live board GET (~15 commands), reused for up to a minute. Tapping a Hall of Fame record = one full-list GET (~2 commands). The daily board is no longer loaded or posted. Awarding a counted game costs more than it did (see ranks cost).
 
-## Geo Clue leaderboard
-- Daily game only (Unlimited, challenges and live rooms never count). Home screen panel with Week / Month / All-time tabs; top 10 plus your own row if lower.
-- Week = Monday start, ranked by total points; month = same by total; all-time = average per daily, only with 10+ dailies.
-- Redis keys `gc:lb:*`: `day:DATE` (one score per device per day), `w:MONDAY`, `m:YYYY-MM`, `tot`, `cnt`, `avg`, `names`.
-- Device id in `localStorage` `gc:pid`; `gc:lbsent` = last daily date already posted. Name comes from ⚙ Settings, or is asked for on the final daily screen (and in the home board if today's daily was never posted).
-- Casual anti-cheat only: date within a day of server UTC date, points whole number 0 to 25,000, one score per device per date. Week/month follow the player's local date (page sends `d`; server accepts it within a day of UTC, else uses UTC).
-- Scores are not cheat-proof: anyone can post up to 25,000 under new ids. To clean bad entries, ZREM/HDEL that pid from the `gc:lb:*` keys in the Upstash console; add a per-IP rate limit if abuse happens.
+## Geo Clue Office Standings + Hall of Fame
+- Home screen "🏆 Office Standings", Live games only (the daily game has no leaderboard any more; no Daily | Live switch, no week/month tabs, no name prompts, no `gc:lbkind` / `gc:lbsent`). Device id still in `localStorage` `gc:pid`; name from ⚙ Settings.
+- Layout: crown card (last counted winner(s), rank, stars), then everyone with a counted game grouped by rank name (highest first; inside a group by rank points, then stars; up to 100 people), your own row marked with points to the next step, then the Hall of Fame. Empty board: "No Live games yet. Play a Live room with 4+ people to get on the board."
+- **Which games count**: same as ranks (Geo Clue live room, reached final, 4+ devices guessed). Each device uses its best tab. No backfill: records start empty and fill from games after this shipped.
+- **Six records** (written by `awardGame` inside the one-time lock):
+  - 🎮 Most games played (count of counted games)
+  - 🎯 Closest guess (smallest km of one guess, shows where)
+  - ⚡ Fastest guess (smallest `t`, only guesses worth 4,000+ pts so a random click can't win)
+  - 💥 Biggest win margin (winner's total minus 2nd; a tie for first is margin 0 and never counts)
+  - 📈 Biggest comeback (places climbed from after round 1 to final, needs 2+)
+  - 🏅 Most awards (running count; Sharpshooter, Quick Draw, Comeback Kid, Perfect. **Lost Tourist does not count**, it's a joke award)
+- **Rules**: a personal best only changes when **beaten** (a tie keeps the one who set it first). Everyone's best is kept, not just the holder: tap a record to see every player's best, ranked, your row marked. Two players setting the same new top in one game share the top. Players with no `pid` are ignored. Names are saved with each best as they were then. Failures in the Hall of Fame part never stop rank points (own try/catch). Guess km is clamped to 0 or more (not a number becomes null).
+- **Final screen**: shows the server's awards (`room.ranked.awards`, by device) and "🏆 New record: …" lines (`room.ranked.records`) when the game broke a top spot. Games under 4 devices still use the page's own `liveAwards` (nothing saved).
+- **Redis keys**: see ranks keys (`gc:rk:hof:*`, `gc:rk:hofd:*`, `gc:rk:games`, `gc:rk:awards`).
+- Bad entries: ZREM/HDEL that pid from the `gc:rk:*` keys in the Upstash console. The old `gc:lb:*` daily keys are no longer written by the page.
 
 ## Geo Clue spotting clues + big panels
 - After each round (solo and live), a "💡 Spotting clue" card pops up at the top: a tip for the round's region from `CLUES` (keyed by region name, every region in every pack must have one). Each clue is `[text, picture]`; `clueArt()` draws the picture as a small SVG (plate, drive side, script sample, speed/stop/warning/town/highway sign, striped pole, bollard, or emoji scenery), and the card shows the country flag from flagcdn.com (Washington regions: state flag). Picked by pano ID so a live room sees the same tip. Slides in 1.5s after the reveal with a soft chime (`clue` effect). Hidden on next round, final and home.
@@ -88,9 +97,9 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 - **Awards** on the final screen (not saved): 🎯 Sharpshooter, ⚡ Quick Draw, 🧭 Lost Tourist, 📈 Comeback Kid (2+ places climbed), 💯 Perfect. Guesses store `t` (ms into the round) for Quick Draw.
 - **Server awards once**: `/api/room` `next` that reaches `final` takes a lock `gc:room:CODE:r` (`SET NX`, placeholder "1" for 30 s, then the ranked JSON). Points, stars and crown are written once; `room.ranked` holds each player's result.
 - **Host hand-off**: host's polls stamp `gc:room:CODE:h` at most every 10 s. If another player's `get` finds the host silent for 30 s (5 min if the host's page was hidden at its last check-in: the page sends `away` on every poll and checks in at once when hidden or shown, stored as an `a` after the time in `:h`), the next active player (lobby: anyone joined; in play: guessed this or last round) becomes host. Players store `pid` on join. The host can also hand host on by hand: "Make host" button by each other player in the lobby (asks to confirm), `sethost` with `to` = player id; Geo Clue rooms only, not after the final; refreshes the `:h` check-in. Other players see the same button (not on the host's row, but on their own) and it asks the host instead: `askhost` stores `:a` (one open request at a time, 5 s between asks per player); the host gets a Yes / No box in the lobby (Yes = `sethost`, No = `denyhost`, which deletes `:a`); the asker gets a toast for yes, no or no answer.
-- **Redis keys** `gc:rk:*`: `pts` zset pid→points, `stars` hash pid→wins, `names` hash pid→name, `crown` string JSON `{pids,names,at}`, `w:MONDAY` / `m:YYYY-MM` zsets pid→wins×10000 + period points (expire 70 / 400 days like the daily board).
-- **Live board**: `/api/board?live=1` lists week / month / all-time (Daily | Live switch; choice in `gc:lbkind`). Week/month: most wins, then period points. All-time: rank points.
-- **Cost**: every room `get` is ~9 commands (load 6 + rank badges 3 on geo rooms with pids, a second request); host check-in (Geo Clue rooms only) adds 1 write per 10 s; the 15-minute post-game polling costs the same per poll; awarding a finished game is ~12 commands once; home visit = daily GET ~16 + Live GET ~13, each cached 60 s on the page.
+- **Redis keys** `gc:rk:*`: `pts` zset pid→points, `stars` hash pid→wins, `names` hash pid→name, `crown` string JSON `{pids,names,at}`, `w:MONDAY` / `m:YYYY-MM` zsets pid→wins×10000 + period points (expire 70 / 400 days). Still written but no longer shown anywhere. Hall of Fame keys: `hof:close` / `hof:fast` / `hof:margin` / `hof:comeback` zsets pid→best (close and fast: lower is better), `hofd:<id>` hashes pid→JSON `{v, at, name, where?}`, `games` zset pid→counted games, `awards` zset pid→award count.
+- **Live board**: `/api/board?live=1` returns `{crown, people, hof, mine}` for Office Standings (see that section); `&hof=ID` returns one record's full list. Ranked by rank points.
+- **Cost**: every room `get` is ~9 commands (load 6 + rank badges 3 on geo rooms with pids, a second request); host check-in (Geo Clue rooms only) adds 1 write per 10 s; the 15-minute post-game polling costs the same per poll; awarding a counted game costs ~49–61 commands once (was ~31; the Hall of Fame adds about 20–30); home visit = Live GET ~15, cached 60 s on the page; record tap ~2.
 
 ## Name That Team / Hometown Heroes multiplayer
 - Same live-room API as Geo Clue. New room fields: `settings.game` (`'geo'|'ntt'|'hh'`), `settings.hard`, `rounds[i].ans` (the right answer), and guess `pick` (the chosen team). A page redirects a room or challenge that belongs to another game.
@@ -109,10 +118,11 @@ node smoke-ntt.js           # Name That Team solo
 node smoke-ntt-multi.js     # Name That Team challenge + live room
 node smoke-hh.js            # Hometown Heroes
 node smoke-chat.js          # Geo Clue live room chat
-node smoke-board.js         # Geo Clue leaderboard: api/board.js + home board / posting in the page. Known pre-existing crash in the page section (playDaily)
+node smoke-board.js         # api/board.js (Live standings, Hall of Fame) + the Office Standings home board in the page
 node test-ranks.js          # lib/ranks.js math + page copy of the ladder
+node test-hof.js            # lib/hof.js Hall of Fame maths
 node smoke-ranks-room.js    # live room ranks: counting, ties, floor, double next, two tabs, host hand-off, Live board
-node smoke-ranks-page.js    # ranks on the page: badges, Your rank card, Daily | Live board, awards, help
+node smoke-ranks-page.js    # ranks on the page: badges, Your rank card, Office Standings board + Hall of Fame, awards, help
 ```
 These print what happened at each step. Read the output and check it makes sense. They fake TMDB/iTunes/Google/Redis, so they test the game logic, not the real services. After changing a game, also run a quick syntax check of its script.
 
