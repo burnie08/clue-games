@@ -102,6 +102,13 @@ function run(c) {
     case 'ZADD': { hashOf(k)[a[1]] = +a[0]; return 1; }
     case 'ZINCRBY': { const z = hashOf(k); z[a[1]] = (+z[a[1]] || 0) + (+a[0]); return String(z[a[1]]); }
     case 'ZMSCORE': { const z = db.get(k) || {}; return a.map(m => m in z ? String(z[m]) : null); }
+    case 'ZRANGE': case 'ZREVRANGE': {
+      const z = db.get(k) || {}, rev = op === 'ZREVRANGE';
+      let es = Object.entries(z).map(([m, v]) => [m, +v]).sort((x, y) => (rev ? y[1] - x[1] : x[1] - y[1]) || (x[0] < y[0] ? -1 : 1));
+      const st = +a[0]; let en = +a[1]; if (en < 0) en = es.length + en;
+      es = es.slice(st, en + 1);
+      return a.includes('WITHSCORES') ? es.flatMap(([m, v]) => [m, String(v)]) : es.map(e => e[0]);
+    }
     case 'EXPIRE': return 1;
     default: throw new Error('cmd ' + op);
   }
