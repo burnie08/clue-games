@@ -23,6 +23,7 @@ function run(c) {
     case 'ZSCORE': { const z = db.get(k) || {}; return a[0] in z ? String(z[a[0]]) : null; }
     case 'ZREVRANK': { const i = zsorted(k).findIndex(e => e[0] === a[0]); return i < 0 ? null : i; }
     case 'ZREVRANGE': { const s = zsorted(k).slice(+a[0], +a[1] + 1); return String(a[2]).toUpperCase() === 'WITHSCORES' ? s.flatMap(e => [e[0], String(e[1])]) : s.map(e => e[0]); }
+    case 'ZRANGE': { const s = zsorted(k).reverse().slice(+a[0], +a[1] + 1); return String(a[2]).toUpperCase() === 'WITHSCORES' ? s.flatMap(e => [e[0], String(e[1])]) : s.map(e => e[0]); }
     case 'ZMSCORE': { const z = db.get(k) || {}; return a.map(m => m in z ? String(z[m]) : null); }
     case 'GET': { const v = db.get(k); return typeof v === 'string' ? v : null; }
     case 'EXPIRE': return 1;
@@ -146,46 +147,67 @@ async function serverTests() {
   r = await get('retryplr02'); check('totals correct after retry (week 1000, 1 game)', r.j.week.me && r.j.week.me.score === 1000 && r.j.all.me.games === 1, r.j.week.me);
 
   console.log('--- live board ---');
-  const { weekScore } = require(path.join(ROOT, 'lib', 'ranks.js'));
-  const live = (pid, d) => call('GET', { pid, d, live: '1' });
-  const rkKeys = ['gc:rk:pts', 'gc:rk:stars', 'gc:rk:names', 'gc:rk:crown'];
-  const wK = 'gc:rk:w:' + board.weekKey(today), mK = 'gc:rk:m:' + today.slice(0, 7);
-  [...rkKeys, wK, mK].forEach(k => db.delete(k));
-  r = await live('rkaaaaaaa1', today);
-  check('live empty: status 200, empty tops', r.status === 200 && r.j.week.top.length === 0 && r.j.month.top.length === 0 && r.j.all.top.length === 0, r.j);
-  check('live empty: me null everywhere', r.j.week.me === null && r.j.month.me === null && r.j.all.me === null, r.j);
+  const live = (pid, extra) => call('GET', { pid, live: '1', ...(extra || {}) });
+  const hofKeys = ['close', 'fast', 'margin', 'comeback'].flatMap(i => ['gc:rk:hof:' + i, 'gc:rk:hofd:' + i]);
+  ['gc:rk:pts', 'gc:rk:stars', 'gc:rk:names', 'gc:rk:crown', 'gc:rk:games', 'gc:rk:awards', ...hofKeys].forEach(k => db.delete(k));
+  const IDS = ['games', 'close', 'fast', 'margin', 'comeback', 'awards'];
+  r = await live('rkaaaaaaa1');
+  check('live empty: 200, people [], crown null', r.status === 200 && Array.isArray(r.j.people) && r.j.people.length === 0 && r.j.crown === null, r.j);
+  check('live empty: every hof[id] is []', IDS.every(i => Array.isArray(r.j.hof[i]) && r.j.hof[i].length === 0), r.j.hof);
   check('live empty: mine zeros', r.j.mine && r.j.mine.pts === 0 && r.j.mine.stars === 0 && r.j.mine.crown === false, r.j.mine);
-  check('live empty: keys present', /^\d{4}-\d{2}-\d{2}$/.test(r.j.week.key) && /^\d{4}-\d{2}$/.test(r.j.month.key), [r.j.week.key, r.j.month.key]);
-  r = await call('GET', { live: '1', d: today });
-  check('live without pid: mine zeros, no crash', r.status === 200 && r.j.mine.pts === 0 && r.j.mine.stars === 0 && r.j.mine.crown === false, r.j.mine);
+  r = await call('GET', { live: '1' });
+  check('live without pid: no crash', r.status === 200 && r.j.mine.pts === 0 && r.j.mine.crown === false, r.j);
 
-  const RA = 'rkaaaaaaa1', RB = 'rkbbbbbbb1', RC = 'rkccccccc1';
-  db.set('gc:rk:pts', { [RA]: 34, [RB]: 27, [RC]: 12 });
-  db.set('gc:rk:stars', { [RA]: '3', [RB]: '2', [RC]: '1' });
-  db.set('gc:rk:names', { [RA]: 'Ann', [RB]: 'Ben', [RC]: 'Cat' });
+  const RA = 'rkaaaaaaa1', RB = 'rkbbbbbbb1', RC = 'rkccccccc1', RD = 'rkddddddd1';
+  db.set('gc:rk:pts', { [RA]: 34, [RB]: 27, [RC]: 27, [RD]: 5 });
+  db.set('gc:rk:stars', { [RA]: '3', [RB]: '1', [RC]: '2', [RD]: '0' });
+  db.set('gc:rk:names', { [RA]: 'Ann', [RB]: 'Ben', [RC]: 'Cat', [RD]: 'Dan' });
   db.set('gc:rk:crown', JSON.stringify({ pids: [RA], names: ['Ann'], at: 1 }));
-  db.set(wK, { [RA]: weekScore(2, 5), [RB]: weekScore(2, 7), [RC]: weekScore(0, -1) });
-  db.set(mK, { [RA]: weekScore(2, 5), [RB]: weekScore(2, 7), [RC]: weekScore(0, -1) });
-  r = await live(RC, today);
-  const lw = r.j.week.top;
-  check('week order B, A, C', lw.map(e => e.name).join(',') === 'Ben,Ann,Cat', lw);
-  check('week top[1] wins 2, pts 5, ranks 1..3', lw[1].wins === 2 && lw[1].pts === 5 && lw.every((e, i) => e.rank === i + 1), lw);
-  check('week C negative pts: wins 0, pts -1', lw[2].wins === 0 && lw[2].pts === -1, lw[2]);
-  check('week entries carry rp/stars/crown', lw[1].rp === 34 && lw[1].stars === 3 && lw[1].crown === true && lw[0].crown === false, lw);
-  check('month matches week order', r.j.month.top.map(e => e.name).join(',') === 'Ben,Ann,Cat', r.j.month.top);
-  const la = r.j.all.top;
-  check('all-time order A, B, C', la.map(e => e.name).join(',') === 'Ann,Ben,Cat', la);
-  check('all-time top[0] score=rp=34, crown true, stars 3', la[0].score === 34 && la[0].rp === 34 && la[0].crown === true && la[0].stars === 3 && la[0].rank === 1, la[0]);
-  check('me for C present on week/month/all', r.j.week.me && r.j.week.me.name === 'Cat' && r.j.week.me.rank === 3 && r.j.week.me.pts === -1 && r.j.month.me && r.j.all.me && r.j.all.me.rank === 3 && r.j.all.me.rp === 12, [r.j.week.me, r.j.month.me, r.j.all.me]);
-  check('mine = C: 12 pts, 1 star, no crown', r.j.mine.pts === 12 && r.j.mine.stars === 1 && r.j.mine.crown === false, r.j.mine);
-  r = await live(RA, today);
+  db.set('gc:rk:games', { [RA]: 7, [RB]: 7, [RC]: 4 });
+  db.set('gc:rk:awards', { [RC]: 9, [RA]: 2 });
+  db.set('gc:rk:hof:close', { [RA]: 12.5, [RB]: 0.8, [RC]: 40 });
+  db.set('gc:rk:hofd:close', { [RA]: JSON.stringify({ v: 12.5, at: 100, name: 'Ann', where: 'Paris' }), [RB]: JSON.stringify({ v: 0.8, at: 200, name: 'Ben', where: 'Rome' }), [RC]: JSON.stringify({ v: 40, at: 50, name: 'Cat', where: 'Oslo' }) });
+  db.set('gc:rk:hof:fast', { [RA]: 3000, [RB]: 3000 });
+  db.set('gc:rk:hofd:fast', { [RA]: JSON.stringify({ v: 3000, at: 500, name: 'Ann' }), [RB]: JSON.stringify({ v: 3000, at: 400, name: 'Ben' }) });
+  db.set('gc:rk:hof:margin', { [RA]: 900, [RB]: 4200 });
+  db.set('gc:rk:hofd:margin', { [RA]: JSON.stringify({ v: 900, at: 1, name: 'Ann' }), [RB]: JSON.stringify({ v: 4200, at: 2, name: 'Ben' }) });
+  db.set('gc:rk:hof:comeback', { [RA]: 3, [RD]: 4 });
+  db.set('gc:rk:hofd:comeback', { [RA]: JSON.stringify({ v: 3, at: 1, name: 'Ann' }), [RD]: 'not json{' });
+  r = await live(RC);
+  const j = r.j;
+  check('people order by rp desc then stars desc: A, C, B, D', j.people.map(p => p.name).join(',') === 'Ann,Cat,Ben,Dan', j.people);
+  check('people shape: name, rp, stars, crown, me', j.people[0].rp === 34 && j.people[0].stars === 3 && j.people[0].crown === true && j.people[1].crown === false && 'me' in j.people[0], j.people[0]);
+  check('me true only on the caller', j.people.filter(p => p.me).map(p => p.name).join(',') === 'Cat', j.people.map(p => p.me));
+  check('crown {names, at}, no pids', j.crown && j.crown.names[0] === 'Ann' && j.crown.at === 1 && !('pids' in j.crown), j.crown);
+  check('mine = C: 27 pts, 2 stars, no crown', j.mine.pts === 27 && j.mine.stars === 2 && j.mine.crown === false, j.mine);
+  check('close holder is the lower value (Ben 0.8)', j.hof.close.length === 1 && j.hof.close[0].name === 'Ben' && j.hof.close[0].v === 0.8 && j.hof.close[0].where === 'Rome' && j.hof.close[0].at === 200, j.hof.close);
+  check('fast tie -> earlier at (Ben)', j.hof.fast.length === 1 && j.hof.fast[0].name === 'Ben' && j.hof.fast[0].v === 3000, j.hof.fast);
+  check('margin holder Ben 4200', j.hof.margin.length === 1 && j.hof.margin[0].name === 'Ben' && j.hof.margin[0].v === 4200, j.hof.margin);
+  check('comeback skips garbled detail -> Ann 3', j.hof.comeback.length === 1 && j.hof.comeback[0].name === 'Ann' && j.hof.comeback[0].v === 3, j.hof.comeback);
+  check('games tie -> both holders with names from gc:rk:names', j.hof.games.map(h => h.name).sort().join(',') === 'Ann,Ben' && j.hof.games.every(h => h.v === 7), j.hof.games);
+  check('awards holder Cat 9', j.hof.awards.length === 1 && j.hof.awards[0].name === 'Cat' && j.hof.awards[0].v === 9, j.hof.awards);
+  check('no pids anywhere in the response', ![RA, RB, RC, RD].some(p => JSON.stringify(j).includes(p)), null);
+  r = await live(RA);
   check('mine = A has crown', r.j.mine.pts === 34 && r.j.mine.stars === 3 && r.j.mine.crown === true, r.j.mine);
-  r = await live('rknobodyx1', today);
-  check('unknown pid: me null, mine zeros', r.j.week.me === null && r.j.all.me === null && r.j.mine.pts === 0 && r.j.mine.crown === false, r.j.mine);
-  { const other = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-    const r2 = await live(RC, other);
-    check('live week/month keys use the server UTC date, not the page date', r2.j.week.key === board.weekKey(today) && r2.j.month.key === today.slice(0, 7) && r2.j.week.top.length === 3, [r2.j.week.key, r2.j.month.key]); }
-  { const b4 = cmds; await live(RC, today); const u = cmds - b4; check('live GET uses <= 13 Redis commands', u <= 13, u); }
+  r = await live('rknobodyx1');
+  check('unknown pid: no me, mine zeros', !r.j.people.some(p => p.me) && r.j.mine.pts === 0 && r.j.mine.crown === false, r.j.mine);
+  { const b4 = cmds; await live(RC); const u = cmds - b4; check('live GET uses <= 16 Redis commands', u <= 16, u); }
+
+  r = await live(RC, { hof: 'close' });
+  check('?hof=close lists all ascending km, ranks 1..n', r.status === 200 && r.j.id === 'close' && r.j.list.map(e => e.name).join(',') === 'Ben,Ann,Cat' && r.j.list.every((e, i) => e.rank === i + 1) && r.j.list[0].where === 'Rome' && r.j.list[0].v === 0.8, r.j);
+  check('?hof=close me only on the caller', r.j.list.filter(e => e.me).map(e => e.name).join(',') === 'Cat', r.j.list);
+  r = await live(RC, { hof: 'margin' });
+  check('?hof=margin descending', r.j.list.map(e => e.name).join(',') === 'Ben,Ann', r.j.list);
+  r = await live(RC, { hof: 'fast' });
+  check('?hof=fast tie ordered by at', r.j.list.map(e => e.name).join(',') === 'Ben,Ann', r.j.list);
+  r = await live(RC, { hof: 'games' });
+  check('?hof=games by count desc, ties by name, v = count', r.j.list.map(e => e.name + e.v).join(',') === 'Ann7,Ben7,Cat4', r.j.list);
+  r = await live(RC, { hof: 'awards' });
+  check('?hof=awards', r.j.list.map(e => e.name + e.v).join(',') === 'Cat9,Ann2', r.j.list);
+  r = await live(RC, { hof: 'nope' });
+  check('?hof=nope -> 400 Unknown record', r.status === 400 && r.j.error === 'Unknown record', r);
+  { const b4 = cmds; await live(RC, { hof: 'close' }); const u = cmds - b4; check('?hof= uses <= 4 Redis commands', u <= 4, u); }
+  { const b4 = cmds; await live(RC, { hof: 'games' }); const u = cmds - b4; check('?hof=games uses <= 4 Redis commands', u <= 4, u); }
   db.set('gc:rk:pts', { ...db.get('gc:rk:pts'), playeraaa1: 6 }); db.get('gc:rk:stars').playeraaa1 = '1';
   r = await get('playeraaa1', today);
   check('daily GET entry has rp/stars/crown', r.j.week.top[0].rp === 6 && r.j.week.top[0].stars === 1 && r.j.week.top[0].crown === false && r.j.week.me.rp === 6, [r.j.week.top[0], r.j.week.me]);

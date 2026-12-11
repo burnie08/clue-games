@@ -1,7 +1,8 @@
 // Geo Clue daily-score leaderboard (weekly, monthly, all-time average). Same Upstash Redis as api/room.js.
 // POST {action:'submit', pid, name, date, pts} -> {ok, added}   (one score per player per date)
 // GET  ?pid=PID&d=LOCALDATE -> {week:{key,top,me}, month:{key,top,me}, all:{top,me,min}}  (entries also carry rp, stars, crown)
-// GET  ?live=1&pid=PID&d=LOCALDATE -> live-room lists {week, month, all, mine:{pts,stars,crown}} from gc:rk:* keys
+// GET  ?live=1&pid=PID -> {crown:{names,at}|null, people:[{name,rp,stars,crown,me}], hof:{id:[holders]}, mine:{pts,stars,crown}} (Live standings + Hall of Fame, no pids)
+// GET  ?live=1&hof=ID&pid=PID -> {id, list:[{rank,name,v,at?,where?,me}]}   (ID in lib/hof.js IDS; unknown -> 400)
 // Keys (prefix gc:lb:): day:DATE hash pid->pts, w:MONDAY / m:YYYY-MM zsets pid->total,
 // tot / cnt hashes pid->total / games, avg zset pid->average (only 10+ games), names hash pid->name.
 
@@ -120,31 +121,80 @@ async function read(pid, d) {
   };
 }
 
-// Live-room lists: week/month (wins then points) and all-time rank points, with badge data. Names from gc:rk:names.
-async function readLive(pid, d) {
-  const today = todayUTC();   // api/room.js files live games by the server's UTC date
-  const wKey = weekKey(today), mKey = today.slice(0, 7);
-  const zs = [RK + 'w:' + wKey, RK + 'm:' + mKey, RK + 'pts'];
-  const cmds = zs.map(k => ['ZREVRANGE', k, 0, 9, 'WITHSCORES']);
-  if (pid) zs.forEach(k => { cmds.push(['ZREVRANK', k, pid]); cmds.push(['ZSCORE', k, pid]); });
-  const r1 = await redis(cmds);
-  const tops = [pairs(r1[0]), pairs(r1[1]), pairs(r1[2])];
-  const mine = [0, 1, 2].map(i => pid && r1[3 + i * 2] !== null && r1[3 + i * 2] !== undefined ? { rank: +r1[3 + i * 2] + 1, score: Math.round(+r1[4 + i * 2]) } : null);
-  const seen = [...new Set([].concat(...tops).map(e => e.pid).concat(pid ? [pid] : []))];
-  const r2 = seen.length ? await redis([['HMGET', RK + 'names', ...seen], ...decorCmds(seen)]) : [];
-  const names = {}; if (seen.length) r2[0].forEach((n, i) => { names[seen[i]] = n || 'Player'; });
-  const deco = decorParse(r2.slice(1, 4), seen);
-  const bd = p => deco[p] || { rp: 0, stars: 0, crown: false };
-  const wk = (e, rank) => { const s = splitWeek(e.score); return { name: names[e.pid], rank, wins: s.wins, pts: s.pts, ...bd(e.pid) }; };
-  const al = (e, rank) => { const b = bd(e.pid); return { name: names[e.pid], rank, score: b.rp, ...b }; };
-  const me = (i, f) => mine[i] ? f({ pid, score: mine[i].score }, mine[i].rank) : null;
-  const b = pid ? bd(pid) : { rp: 0, stars: 0, crown: false };
+// Live office standings + Hall of Fame (keys written by api/room.js). No pids leave the server.
+const { IDS, BEST_IDS, LOWER_BETTER, pickTop } = require('../lib/hof.js');
+const COUNT_IDS = ['games', 'awards'];
+const bestKey = id => RK + 'hof:' + id, detKey = id => RK + 'hofd:' + id;
+const rangeCmd = (key, id, n) => [LOWER_BETTER.includes(id) ? 'ZRANGE' : 'ZREVRANGE', key, 0, n - 1, 'WITHSCORES'];
+function parseDet(s) {
+  try { const o = JSON.parse(s); if (o && typeof o === 'object' && isFinite(+o.v) && typeof o.at === 'number' && isFinite(o.at)) return o; } catch (e) {}
+  return null;
+}
+function holder(id, o, name) { const h = { name: name || 'Player', v: +o.v }; if (o.at !== undefined) h.at = o.at; if (o.where) h.where = o.where; return h; }
+
+async function readLive(pid) {
+  // round trip 1: who is on top of everything, the crown, and my rank points
+  const c1 = [['ZREVRANGE', RK + 'pts', 0, 99, 'WITHSCORES'], ['GET', RK + 'crown']];
+  BEST_IDS.forEach(id => c1.push(rangeCmd(bestKey(id), id, 10)));
+  COUNT_IDS.forEach(id => c1.push(['ZREVRANGE', RK + id, 0, 9, 'WITHSCORES']));
+  if (pid) c1.push(['ZSCORE', RK + 'pts', pid]);
+  const r1 = await redis(c1);
+  const people = pairs(r1[0]);
+  let crown = null;
+  try { const c = JSON.parse(r1[1]); if (c && Array.isArray(c.pids)) crown = c; } catch (e) {}
+  const bestTops = {}; BEST_IDS.forEach((id, i) => { bestTops[id] = pairs(r1[2 + i]); });
+  const cntTops = {}; COUNT_IDS.forEach((id, i) => { cntTops[id] = pairs(r1[2 + BEST_IDS.length + i]); });
+  const myPts = pid ? r1[2 + BEST_IDS.length + COUNT_IDS.length] : null;
+
+  // round trip 2: names + stars for people and count holders, details for best-record contenders
+  const topCount = {};
+  COUNT_IDS.forEach(id => { const top = cntTops[id].length ? cntTops[id][0].score : 0; topCount[id] = top > 0 ? cntTops[id].filter(e => e.score === top) : []; });
+  const need = [...new Set(people.map(e => e.pid).concat(...COUNT_IDS.map(id => topCount[id].map(e => e.pid))).concat(pid ? [pid] : []))];
+  const c2 = [];
+  if (need.length) c2.push(['HMGET', RK + 'names', ...need], ['HMGET', RK + 'stars', ...need]);
+  const dIdx = c2.length, detBy = {};
+  BEST_IDS.forEach(id => { const ps = bestTops[id].map(e => e.pid); if (ps.length) { detBy[id] = c2.length; c2.push(['HMGET', detKey(id), ...ps]); } });
+  const r2 = c2.length ? await redis(c2) : [];
+  const names = {}, stars = {};
+  need.forEach((p, i) => { names[p] = r2[0][i] || 'Player'; stars[p] = Math.round(+r2[1][i]) || 0; });
+  const crownPids = crown ? crown.pids : [];
+
+  const rows = people.map(e => ({ pid: e.pid, name: names[e.pid], rp: e.score, stars: stars[e.pid] || 0, crown: crownPids.includes(e.pid) }));
+  rows.sort((a, b) => b.rp - a.rp || b.stars - a.stars);
+  const hof = {};
+  BEST_IDS.forEach(id => {
+    if (!(id in detBy)) { hof[id] = []; return; }
+    const entries = [];
+    bestTops[id].forEach((e, i) => { const o = parseDet(r2[detBy[id]][i]); if (o) entries.push({ pid: e.pid, v: +o.v, at: o.at, name: o.name, where: o.where }); });
+    hof[id] = pickTop(id, entries).map(e => holder(id, e, e.name));
+  });
+  COUNT_IDS.forEach(id => { hof[id] = topCount[id].map(e => ({ name: names[e.pid], v: e.score })); });
   return {
-    week: { key: wKey, top: tops[0].map((e, i) => wk(e, i + 1)), me: me(0, wk) },
-    month: { key: mKey, top: tops[1].map((e, i) => wk(e, i + 1)), me: me(1, wk) },
-    all: { top: tops[2].map((e, i) => al(e, i + 1)), me: me(2, al) },
-    mine: { pts: b.rp, stars: b.stars, crown: b.crown }
+    crown: crown ? { names: Array.isArray(crown.names) ? crown.names : [], at: crown.at } : null,
+    people: rows.slice(0, 100).map(p => ({ name: p.name, rp: p.rp, stars: p.stars, crown: p.crown, me: !!pid && p.pid === pid })),
+    hof,
+    mine: { pts: Math.round(+myPts) || 0, stars: pid ? stars[pid] || 0 : 0, crown: !!pid && crownPids.includes(pid) }
   };
+}
+
+// Full list for one record: every player once, best first (ties by when it happened, or by name for counts).
+async function readHof(id, pid) {
+  const best = BEST_IDS.includes(id);
+  const r1 = await redis([best ? rangeCmd(bestKey(id), id, 100) : ['ZREVRANGE', RK + id, 0, 99, 'WITHSCORES']]);
+  const ps = pairs(r1[0]);
+  if (!ps.length) return { id, list: [] };
+  const pids = ps.map(e => e.pid);
+  const r2 = await redis([['HMGET', best ? detKey(id) : RK + 'names', ...pids]]);
+  const out = [];
+  ps.forEach((e, i) => {
+    if (best) {
+      const o = parseDet(r2[0][i]);
+      if (o) out.push({ ...holder(id, o, o.name), me: !!pid && e.pid === pid });
+    } else out.push({ name: r2[0][i] || 'Player', v: e.score, me: !!pid && e.pid === pid });
+  });
+  const dir = LOWER_BETTER.includes(id) ? 1 : -1;
+  out.sort((a, b) => best ? (a.v - b.v) * dir || a.at - b.at : b.v - a.v || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return { id, list: out.slice(0, 100).map((e, i) => ({ rank: i + 1, ...e })) };
 }
 
 module.exports = async (req, res) => {
@@ -160,7 +210,14 @@ module.exports = async (req, res) => {
     const q = (req.query && req.query.pid) || '';
     const pid = typeof q === 'string' && /^[a-z0-9]{8,32}$/i.test(q) ? q : '';
     const d = req.query && req.query.d;
-    if (req.query && req.query.live) return res.status(200).json(await readLive(pid, typeof d === 'string' ? d : ''));
+    if (req.query && req.query.live) {
+      const hid = req.query.hof;
+      if (hid !== undefined) {
+        if (typeof hid !== 'string' || !IDS.includes(hid)) return res.status(400).json({ error: 'Unknown record' });
+        return res.status(200).json(await readHof(hid, pid));
+      }
+      return res.status(200).json(await readLive(pid));
+    }
     return res.status(200).json(await read(pid, typeof d === 'string' ? d : ''));
   } catch (e) {
     return res.status(500).json({ error: e.message || 'Server error' });
