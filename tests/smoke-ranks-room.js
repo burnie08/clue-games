@@ -395,6 +395,32 @@ const starsOf = pid => { const h = db.get('gc:rk:stars') || {}; return pid in h 
       const before = snap();
       const code4 = await playGame(four().slice(0, 3));
       check('uncounted game (3 players) writes nothing to hof / games / awards', snap() === before && roomOf(code4).ranked.skip === 'players', roomOf(code4).ranked);
+
+      // Hall of Fame read fails: rank points still awarded, records []
+      db.clear();
+      {
+        const realRun3 = run;
+        global.fetch = async (u, o) => ({ ok: true, json: async () => JSON.parse(o.body).map(c => (c[0] === 'ZRANGE' || c[0] === 'ZREVRANGE') ? { error: 'boom' } : { result: realRun3(c) }) });
+        try {
+          const code5 = await playGame(four());
+          const rk5 = roomOf(code5).ranked;
+          check('HoF read fails: rank points still awarded (A 3 pts, 1 star)', ptsOf(A) === 3 && starsOf(A) === 1 && rk5 && rk5.n === 4 && !rk5.skip, rk5);
+          check('HoF read fails: records === [] and no hof / games writes', Array.isArray(rk5.records) && rk5.records.length === 0 && !db.has('gc:rk:games') && !db.has('gc:rk:hof:close'), rk5.records);
+        } finally { global.fetch = async (u, o) => ({ ok: true, json: async () => JSON.parse(o.body).map(c => ({ result: realRun3(c) })) }); }
+      }
+
+      // guess km is clamped
+      {
+        const rr = await callApi({ action: 'create', id: 'sessA', name: 'Alice', pid: A, settings: { game: 'geo' }, rounds: ROUNDS });
+        await callApi({ action: 'start', code: rr.j.code, id: 'sessA' });
+        await callApi({ action: 'guess', code: rr.j.code, id: 'sessA', round: 0, pts: 100, km: -1, lat: 1, lng: 1 });
+        const gg = JSON.parse(db.get('gc:room:' + rr.j.code + ':g')['0:sessA']);
+        check('guess km -1 is stored as 0', gg.km === 0, gg);
+        await callApi({ action: 'guess', code: rr.j.code, id: 'sessA', round: 0, pts: 100, km: 'abc', lat: 1, lng: 1 });
+        db.get('gc:room:' + rr.j.code + ':g')['0:sessA'] = undefined; delete db.get('gc:room:' + rr.j.code + ':g')['0:sessA'];
+        await callApi({ action: 'guess', code: rr.j.code, id: 'sessA', round: 0, pts: 100, km: 'abc', lat: 1, lng: 1 });
+        check('non-finite km is stored as null', JSON.parse(db.get('gc:room:' + rr.j.code + ':g')['0:sessA']).km === null);
+      }
     } finally { Date.now = realNow0; clock = null; }
   }
 

@@ -25,7 +25,7 @@ const GAMES = ['geo', 'ntt', 'hh'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PID_RE = /^[a-z0-9]{16}$/;
 const { placePoints, applyDelta, weekScore, weekKey, iso, MIN_PLAYERS } = require('../lib/ranks.js');
-const { BEST_IDS, LOWER_BETTER, gameStats, awardCounts, isBetter, pickTop, topChanges } = require('../lib/hof.js');
+const { BEST_IDS, LOWER_BETTER, gameStats, awardCounts, isBetter, topChanges } = require('../lib/hof.js');
 
 async function redis(commands) {
   const r = await fetch(DB_URL + '/pipeline', {
@@ -81,28 +81,7 @@ async function awardGame(room, data) {
     return true;
   }
   const pids = list.map(p => p.pid);
-  // Hall of Fame: per-device guesses from the best tab only, then this game's awards and personal bests
-  const stats = gameStats(list.map(p => ({ pid: p.pid, name: p.name,
-    g: Array.from({ length: ROUNDS }, (_, r) => data.guesses[r + ':' + p.sid] || null) })), room.rounds);
-  const reads = [['ZMSCORE', 'gc:rk:pts', ...pids], ['HMGET', 'gc:rk:stars', ...pids]];
-  BEST_IDS.forEach(id => reads.push(['ZMSCORE', 'gc:rk:hof:' + id, ...pids], [LOWER_BETTER.includes(id) ? 'ZRANGE' : 'ZREVRANGE', 'gc:rk:hof:' + id, 0, 9, 'WITHSCORES']));
-  const got = await redis(reads);
-  const [ptsArr, starsArr] = got;
-  const stored = {}, oldTop = {}, topList = {};
-  BEST_IDS.forEach((id, i) => {
-    stored[id] = got[2 + i * 2] || [];
-    const flat = got[3 + i * 2] || [], t = [];
-    for (let j = 0; j + 1 < flat.length; j += 2) t.push({ pid: flat[j], v: +flat[j + 1] });
-    topList[id] = t;
-  });
-  const needDetail = BEST_IDS.filter(id => topList[id].length);
-  const dets = needDetail.length ? await redis(needDetail.map(id => ['HMGET', 'gc:rk:hofd:' + id, ...topList[id].map(e => e.pid)])) : [];
-  needDetail.forEach((id, i) => {
-    const entries = [];
-    topList[id].forEach((e, j) => { try { const d = JSON.parse(dets[i][j]); if (d && typeof d.at === 'number') entries.push({ pid: e.pid, v: e.v, at: d.at }); } catch (x) {} });
-    const top = pickTop(id, entries);
-    oldTop[id] = top.length ? { v: top[0].v, pids: top.map(e => e.pid) } : null;
-  });
+  const [ptsArr, starsArr] = await redis([['ZMSCORE', 'gc:rk:pts', ...pids], ['HMGET', 'gc:rk:stars', ...pids]]);
   const placed = placePoints(list.map(p => ({ pid: p.pid, tot: p.tot })));
   const today = iso(new Date()), WK = 'gc:rk:w:' + weekKey(today), MO = 'gc:rk:m:' + today.slice(0, 7);
   const res = {}, cmds = [], winners = [];
@@ -117,25 +96,36 @@ async function awardGame(room, data) {
   }
   const sids = {};
   for (const [sid, p] of Object.entries(data.players)) if (p.pid && res[p.pid]) sids[sid] = p.pid;
-  // Hall of Fame writes: only strictly better personal bests are saved; every device counts once per game
-  const at = Date.now(), records = [];
-  const nameOf = pid => best[pid].name;
-  BEST_IDS.forEach(id => {
-    const gb = stats.bests[id] || {};
-    const ch = topChanges(id, oldTop[id], gb);
-    if (ch) { const row = { id, names: ch.pids.map(nameOf), v: ch.v }; if (gb[ch.pids[0]].where) row.where = gb[ch.pids[0]].where; records.push(row); }
-    Object.keys(gb).forEach(pid => {
-      const old = stored[id][pids.indexOf(pid)];
-      if (old != null && !isBetter(id, gb[pid].v, +old)) return;
-      const d = { v: gb[pid].v, at, name: nameOf(pid) }; if (gb[pid].where) d.where = gb[pid].where;
-      cmds.push(['ZADD', 'gc:rk:hof:' + id, gb[pid].v, pid], ['HSET', 'gc:rk:hofd:' + id, pid, JSON.stringify(d)]);
+  // Hall of Fame: own try/catch, so a failure here never costs the game its rank points (records [], no HoF writes)
+  let awards = [], records = [];
+  try {
+    const nameOf = pid => best[pid].name;
+    const stats = gameStats(list.map(p => ({ pid: p.pid, name: p.name,
+      g: Array.from({ length: ROUNDS }, (_, r) => data.guesses[r + ':' + p.sid] || null) })), room.rounds);
+    awards = stats.awards.map(a => ({ icon: a.icon, title: a.title, detail: a.detail, counts: a.counts,
+      names: a.perfect ? a.pids.map(pid => nameOf(pid) + ' ×' + a.perfect[pid]) : a.pids.map(nameOf) }));
+    const reads = [];
+    BEST_IDS.forEach(id => reads.push(['ZMSCORE', 'gc:rk:hof:' + id, ...pids], [LOWER_BETTER.includes(id) ? 'ZRANGE' : 'ZREVRANGE', 'gc:rk:hof:' + id, 0, 0, 'WITHSCORES']));
+    const got = await redis(reads);
+    const at = Date.now(), hofCmds = [], recs = [];
+    BEST_IDS.forEach((id, i) => {
+      const stored = got[i * 2] || [], top = got[i * 2 + 1] || [];
+      const oldTop = top.length >= 2 ? { v: +top[1] } : null;   // only the best value is needed
+      const gb = stats.bests[id] || {};
+      const ch = topChanges(id, oldTop, gb);
+      if (ch) { const row = { id, names: ch.pids.map(nameOf), v: ch.v }; if (gb[ch.pids[0]].where) row.where = gb[ch.pids[0]].where; recs.push(row); }
+      Object.keys(gb).forEach(pid => {
+        const old = stored[pids.indexOf(pid)];
+        if (old != null && !isBetter(id, gb[pid].v, +old)) return;
+        const d = { v: gb[pid].v, at, name: nameOf(pid) }; if (gb[pid].where) d.where = gb[pid].where;
+        hofCmds.push(['ZADD', 'gc:rk:hof:' + id, gb[pid].v, pid], ['HSET', 'gc:rk:hofd:' + id, pid, JSON.stringify(d)]);
+      });
     });
-  });
-  pids.forEach(pid => cmds.push(['ZINCRBY', 'gc:rk:games', 1, pid]));
-  const counts = awardCounts(stats.awards);
-  Object.keys(counts).forEach(pid => cmds.push(['ZINCRBY', 'gc:rk:awards', counts[pid], pid]));
-  const awards = stats.awards.map(a => ({ icon: a.icon, title: a.title, detail: a.detail, counts: a.counts,
-    names: a.perfect ? a.pids.map(pid => nameOf(pid) + ' ×' + a.perfect[pid]) : a.pids.map(nameOf) }));
+    pids.forEach(pid => hofCmds.push(['ZINCRBY', 'gc:rk:games', 1, pid]));
+    const counts = awardCounts(stats.awards);
+    Object.keys(counts).forEach(pid => hofCmds.push(['ZINCRBY', 'gc:rk:awards', counts[pid], pid]));
+    cmds.push(...hofCmds); records = recs;
+  } catch (e) { records = []; }
   const ranked = { n, res, sids, awards, records };
   cmds.push(['SET', 'gc:rk:crown', JSON.stringify({ pids: winners, names: winners.map(w => best[w].name), at: Date.now() })],
     ['EXPIRE', WK, 70 * 86400], ['EXPIRE', MO, 400 * 86400], ['SET', LK, JSON.stringify(ranked), 'EX', TTL]);
@@ -234,7 +224,7 @@ module.exports = async (req, res) => {
       const round = +body.round;
       if (room.state !== 'play' || room.round !== round) return fail(409, 'Round is over');
       if (!data.players[id]) return fail(403, 'Not in this room');
-      const g = { pts: Math.max(0, Math.min(5000, Math.round(+body.pts || 0))), km: body.km == null ? null : +body.km,
+      const g = { pts: Math.max(0, Math.min(5000, Math.round(+body.pts || 0))), km: body.km == null || !isFinite(+body.km) ? null : Math.max(0, +body.km),
         lat: body.lat == null ? null : +body.lat, lng: body.lng == null ? null : +body.lng,
         pick: body.pick == null ? null : clean(body.pick, 40), t: Math.max(0, Date.now() - (room.startedAt || 0)) };
       await redis([['HSETNX', K + ':g', round + ':' + id, JSON.stringify(g)], ['EXPIRE', K + ':g', TTL]]);
