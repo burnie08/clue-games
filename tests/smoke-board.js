@@ -244,7 +244,7 @@ function browser(opts) {
     if (u.includes('api/board')) {
       if (opts.board503) { log.gets++; return { ok: false, status: 503, json: async () => ({ error: 'nodb' }) }; }
       if (o && o.method === 'POST') { const b = JSON.parse(o.body); log.posts.push(b); const r = await call('POST', b); return { ok: r.status < 300, status: r.status, json: async () => r.j }; }
-      log.gets++; log.gUrls.push(u); const q = new URL(u, 'https://x/').searchParams; const r = await call('GET', { pid: q.get('pid') || '', d: q.get('d') || undefined });
+      log.gets++; log.gUrls.push(u); const q = new URL(u, 'https://x/').searchParams; const qq = {}; for (const [k, v] of q) qq[k] = v; const r = await call('GET', qq);
       return { ok: r.status < 300, status: r.status, json: async () => r.j };
     }
     return { ok: false, status: 503, json: async () => ({ error: 'nodb' }) };
@@ -257,6 +257,7 @@ function browser(opts) {
   let n = 0; class SVS { async getPanorama(r) { n++; return { data: { location: { pano: 'P' + n, latLng: new LL(r.location.lat, r.location.lng), description: 'X' } } }; } }
   w.__LL = LL;
   w.google = { maps: { importLibrary: async k => ({ core: { LatLngBounds: class { extend() {} }, SymbolPath: { CIRCLE: 0 } }, maps: { Map, Polyline: O }, streetView: { StreetViewPanorama: Pano, StreetViewService: SVS, StreetViewSource: { GOOGLE: 'g', OUTDOOR: 'o' } }, marker: { Marker } })[k] } };
+  w.eval(fs.readFileSync(path.join(ROOT, 'data/world.js'), 'utf8'));   // the page checks each spot's country with it
   w.eval(pageSrc + ';window.__t={g:()=>game,map:()=>map};');
   return { w, d, log };
 }
@@ -270,65 +271,41 @@ const txt = (d, sel) => (d.querySelector(sel) ? d.querySelector(sel).textContent
 
 async function pageTests() {
   db.clear();
-  console.log('--- page: named player plays the daily ---');
+  // a small office: Ann holds the crown, Ben is second; one record set
+  db.set('gc:rk:pts', { pageaaaaaaaaaaa1: 60, pagebbbbbbbbbbb1: 20 });
+  db.set('gc:rk:stars', { pageaaaaaaaaaaa1: '2', pagebbbbbbbbbbb1: '0' });
+  db.set('gc:rk:names', { pageaaaaaaaaaaa1: 'Ann', pagebbbbbbbbbbb1: 'Ben' });
+  db.set('gc:rk:crown', JSON.stringify({ pids: ['pageaaaaaaaaaaa1'], names: ['Ann'], at: 1 }));
+  db.set('gc:rk:games', { pageaaaaaaaaaaa1: 5, pagebbbbbbbbbbb1: 3 });
+
+  console.log('--- page: home board is the Live Office Standings ---');
   const A = browser({ name: 'Ann' });
   await sleep(100);
-  check('home shows #hBoard with 3 tabs', !!A.d.querySelector('#hBoard') && A.d.querySelectorAll('#hBoard .lbTabs:not(.lbKind) button').length === 3, txt(A.d, '#hBoard'));
+  console.log('      board:', txt(A.d, '#hBoard').slice(0, 300));
+  check('home: "🏆 Office Standings", Ann in the crown card, Cartographer', /Office Standings/.test(txt(A.d, '#hBoard')) && /Ann/.test(txt(A.d, '#hBoard .crownCard')) && /Cartographer/.test(txt(A.d, '#hBoard .crownCard')), txt(A.d, '#hBoard'));
+  check('home: Hall of Fame games record from the real API (Ann · 5 games)', /Ann · 5 games/.test(txt(A.d, '#hBoard .hofCell[data-h="games"]')), txt(A.d, '#hBoard .hofCell[data-h="games"]'));
+  check('home visit: exactly one api/board GET, with live=1', A.log.gets === 1 && /[?&]live=1/.test(A.log.gUrls[0]), A.log.gUrls);
+  check('no Week/Month/All-time tabs', !A.d.querySelector('#hBoard .lbTabs'), txt(A.d, '#hBoard').slice(0, 80));
+
+  console.log('--- page: named player plays the daily ---');
   await playDaily(A);
-  const total = A.w.__t.g().rounds.reduce((a, r) => a + (r.pts || 0), 0);
-  check('final panel says posted', /Posted to the leaderboard/.test(txt(A.d, '#resPanel')), txt(A.d, '#resPanel').slice(-120));
-  check('one submit, date = game.key, pts = total', A.log.posts.length === 1 && A.log.posts[0].date === A.w.__t.g().key && A.log.posts[0].pts === total && A.log.posts[0].name === 'Ann', A.log.posts);
-  check('pid is 16 lowercase base36 chars', A.log.posts.length > 0 && /^[a-z0-9]{16}$/.test(A.log.posts[0].pid), A.log.posts[0] && A.log.posts[0].pid);
+  check('final daily screen: no #lbLine, no "Posted to the leaderboard"', !A.d.querySelector('#lbLine') && !/leaderboard/i.test(txt(A.d, '#resPanel')), txt(A.d, '#resPanel').slice(-160));
+  check('finishing a daily makes no POST to api/board', A.log.posts.length === 0, A.log.posts);
   A.d.querySelector('#homeBtn').click(); await sleep(100);
-  const getsAfterFirst = A.log.gets;
-  check('home board shows Ann (you) in Week', /Ann/.test(txt(A.d, '#hBoard')) && /\(you\)/.test(txt(A.d, '#hBoard')), txt(A.d, '#hBoard'));
-  const tabs = A.d.querySelectorAll('#hBoard .lbTabs:not(.lbKind) button');
-  check('tab labels Week / Month / All-time', [...tabs].map(b => b.textContent).join('|') === 'Week|Month|All-time', [...tabs].map(b => b.textContent));
-  if (tabs[2]) tabs[2].click(); await sleep(30);
-  check('All-time tab says Play 10 dailies to join (1/10)', /Play 10 dailies to join \(1\/10\)/.test(txt(A.d, '#hBoard')), txt(A.d, '#hBoard'));
-  check('tab switch does not refetch', A.log.gets === getsAfterFirst, A.log.gets);
-  for (let i = 0; i < 2; i++) { A.d.querySelector('#hDaily').click(); await sleep(100); A.d.querySelector('#homeBtn').click(); await sleep(100); }
-  check('still exactly one submit after re-opening home twice', A.log.posts.length === 1, A.log.posts.length);
+  check('back home within 60 s: no new GET (reused), still no POST', A.log.gets === 1 && A.log.posts.length === 0, [A.log.gets, A.log.posts.length]);
+  A.w.renderHome(); await sleep(50); A.w.renderHome(); await sleep(50);
+  check('two more renderHome calls -> no extra GET', A.log.gets === 1, A.log.gets);
+  check('no page errors', A.log.errors.length === 0, A.log.errors);
 
-  console.log('--- page: board GET throttle ---');
-  const T = browser({ name: 'Tee' });
-  await sleep(100);
-  const g0 = T.log.gets;
-  check('first render did a GET with local d', g0 >= 1 && /[?&]d=[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(T.log.gUrls[0]), T.log.gUrls[0]);
-  T.w.renderHome(); await sleep(50); T.w.renderHome(); await sleep(50);
-  check('two more renderHome calls -> no extra GET', T.log.gets === g0, [g0, T.log.gets]);
-  await playDaily(T); await sleep(100);
-  T.d.querySelector('#homeBtn').click(); await sleep(100);
-  check('after a successful submit -> fresh GET', T.log.gets > g0 && T.log.posts.length === 1, [g0, T.log.gets]);
-  const g1 = T.log.gets; T.w.renderHome(); await sleep(50);
-  check('and cached again afterwards', T.log.gets === g1, [g1, T.log.gets]);
-
-  console.log('--- page: no name, posts via final panel ---');
+  console.log('--- page: no name, plays the daily ---');
   const B = browser({});
   await sleep(100);
   await playDaily(B);
-  check('final panel has #lbName + #lbPost', !!B.d.querySelector('#lbName') && !!B.d.querySelector('#lbPost'), txt(B.d, '#resPanel').slice(-150));
-  check('nothing submitted before posting', B.log.posts.length === 0, B.log.posts.length);
-  if (B.d.querySelector('#lbName')) { B.d.querySelector('#lbName').value = '<b>Bo</b>'; B.d.querySelector('#lbPost').click(); } await sleep(150);
-  check('one submit with the typed name', B.log.posts.length === 1 && B.log.posts[0].name === '<b>Bo</b>', B.log.posts);
-  const saved = JSON.parse(B.w.localStorage.getItem('gc:settings'));
-  check('settings.name saved', saved.name === '<b>Bo</b>', saved.name);
-  check('final panel shows posted, #homeBtn still there', /Posted to the leaderboard/.test(txt(B.d, '#resPanel')) && !!B.d.querySelector('#homeBtn'));
+  check('final panel: no #lbName / #lbPost name prompt', !B.d.querySelector('#lbName') && !B.d.querySelector('#lbPost') && !B.d.querySelector('#lbLine'), txt(B.d, '#resPanel').slice(-150));
   B.d.querySelector('#homeBtn').click(); await sleep(100);
-  check('home board shows <b>Bo</b> as text', txt(B.d, '#hBoard').includes('<b>Bo</b>'), txt(B.d, '#hBoard'));
-  check('no <b> element inside #hBoard', !B.d.querySelector('#hBoard b'));
-
-  console.log('--- page: no name, skipped final panel, posts from home ---');
-  const D = browser({});
-  await sleep(100);
-  check('home: no name box before playing', !D.d.querySelector('#hbName'));
-  await playDaily(D);
-  D.d.querySelector('#homeBtn').click(); await sleep(100);
-  check('home board shows name box for unposted daily', !!D.d.querySelector('#hbName') && !!D.d.querySelector('#hbPost'), txt(D.d, '#hBoard'));
-  check('nothing submitted yet', D.log.posts.length === 0, D.log.posts.length);
-  if (D.d.querySelector('#hbName')) { D.d.querySelector('#hbName').value = 'Dee'; D.d.querySelector('#hbPost').click(); } await sleep(150);
-  check('one submit from home with typed name', D.log.posts.length === 1 && D.log.posts[0].name === 'Dee', D.log.posts);
-  check('name box gone, Dee on the board', !D.d.querySelector('#hbName') && /Dee/.test(txt(D.d, '#hBoard')), txt(D.d, '#hBoard'));
+  check('home: no #hbName prompt, no POST', !B.d.querySelector('#hbName') && !B.d.querySelector('#hbPost') && B.log.posts.length === 0, txt(B.d, '#hBoard').slice(0, 120));
+  check('gc:lbsent / gc:lbkind never written', B.w.localStorage.getItem('gc:lbsent') === null && B.w.localStorage.getItem('gc:lbkind') === null);
+  check('no page errors', B.log.errors.length === 0, B.log.errors);
 
   console.log('--- page: board unavailable (503) ---');
   const C = browser({ name: 'Cy', board503: true });

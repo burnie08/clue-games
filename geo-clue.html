@@ -151,9 +151,6 @@ nav button.on{background:var(--accent);color:#1a1300}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
 .grid3 select{padding:8px;font-size:14px}
 .logo{cursor:pointer}
-.lbTabs{display:flex;gap:4px;margin-bottom:8px}
-.lbTabs button{flex:1;padding:6px 4px;font-size:13px;background:var(--bg)}
-.lbTabs button.on{background:var(--accent);color:#1a1300;font-weight:700}
 .lbRow{display:flex;gap:8px;padding:5px 6px;border-radius:8px;font-size:14px;align-items:center}
 .lbRow.me{background:#ffffff14;font-weight:700}
 .lbRow .lbRank{width:28px;color:var(--muted);flex:none}
@@ -167,10 +164,21 @@ nav button.on{background:var(--accent);color:#1a1300}
 .blink{animation:blink 2.5s ease-in-out infinite}.flipIn{animation:flipIn .6s ease-out}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.2}}@keyframes flipIn{from{transform:rotateY(90deg);opacity:0}to{transform:rotateY(0);opacity:1}}
 @media (prefers-reduced-motion:reduce){.blink,.flipIn{animation:none}}
-.lbSep{border-top:1px dashed #3a4050;margin:6px 0}
 .lbMsg{color:var(--muted);font-size:13px;padding:6px}
-.lbPost{display:flex;gap:6px;margin:10px 0}
-.lbPost input{flex:1;min-width:0}
+/* Office Standings: crown card, rank groups, Hall of Fame grid + tap list */
+.crownCard{display:flex;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--gold);border-radius:12px;padding:8px 12px;margin-bottom:6px}
+.ccName{font-weight:700;font-size:16px}.ccSub{font-size:13px;color:var(--muted);margin-top:2px}
+.tierHead,.hofTitle{font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--muted);margin:10px 6px 2px}
+.hofTitle{color:var(--gold);margin-top:14px}
+.hofGrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.hofCell{text-align:left;padding:8px 10px;background:var(--bg);border:1px solid transparent;min-width:0}
+.hofCell.on{border-color:var(--accent)}
+.hofHead{font-size:12px;color:var(--muted)}
+.hofVal{font-size:14px;font-weight:600;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hofVal.muted{color:var(--muted);font-weight:400}
+.hofDate{font-size:11px;color:var(--muted)}
+.hofList{background:var(--bg);border-radius:10px;padding:6px;margin-top:6px}
+.hofListTitle{font-size:13px;font-weight:700;padding:4px 6px}
+@media (max-width:340px){.hofGrid{grid-template-columns:1fr}}
 .rcode{font-size:60px;font-weight:800;letter-spacing:12px;color:var(--accent);line-height:1.1}
 #hCode{text-transform:uppercase;letter-spacing:3px}
 </style>
@@ -949,14 +957,13 @@ function showFinal() {
   $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:1px">Final score · ${modeLabel()}</div><h2>${t.toLocaleString()} <span style="font-size:15px;color:var(--muted)">/ 25,000</span></h2>
     <div class="bar"><div style="width:${t / 250}%"></div></div>
     <div class="rounds">${game.rounds.map((r, i) => `<div><span>${i + 1}. <a href="${mapsLink(r)}" target="_blank">${esc(r.region)}</a></span><span>${r.guess ? fmtDist(r.km) : '—'} · <b>${(r.pts || 0).toLocaleString()}</b></span></div>`).join('')}</div>
-    ${game.mode === 'daily' ? statsRow() + '<div id="lbLine"></div>' : ''}${game.mode === 'chal' ? chalBoard() : ''}
+    ${game.mode === 'daily' ? statsRow() : ''}${game.mode === 'chal' ? chalBoard() : ''}
     <div class="btns"><button class="primary" id="shareBtn">Copy result</button><button id="chalBtn">${game.mode === 'chal' ? '⚔ Send results back' : '⚔ Challenge a friend'}</button>${game.mode === 'unl' ? '<button id="againBtn">New game →</button>' : ''}<button id="homeBtn">⌂ Back to home</button></div>`;
   $('#resPanel').classList.add('on', 'big');
   $('#shareBtn').onclick = () => copy(shareText());
   if ($('#againBtn')) $('#againBtn').onclick = () => startUnlimited(true);
   $('#chalBtn').onclick = shareChallenge;
   $('#homeBtn').onclick = showHome;
-  if (game.mode === 'daily') finalBoardLine();
 }
 function shareText() {
   const sq = p => p >= 4000 ? '🟩' : p >= 2000 ? '🟨' : p >= 500 ? '🟧' : '🟥';
@@ -1058,6 +1065,7 @@ function ranksHelpHtml() {
   <table style="width:100%;border-collapse:collapse"><tr style="color:var(--muted);text-align:left"><th></th><th>Rank</th><th style="text-align:right">Points to reach</th></tr>${rows}</table>
   <p>Globetrotter has a final 30-point climb to Satellite (starts at 129 points).</p>
   <p>⭐ = a live-game win. 5 stars show as 🏆. 👑 = winner of the most recent counted game. The waiting room marks the host with "host".</p>
+  <p><b>Hall of Fame</b> (home screen): six office records from counted Live games (4+ players): 🎮 Most games, 🎯 Closest guess, ⚡ Fastest guess (4,000+ points), 💥 Biggest win margin, 📈 Biggest comeback and 🏅 Most awards. Tap a record to see everyone's best.</p>
   <p><b>Awards</b> (every live game, any size):<br>🎯 <b>Sharpshooter</b>: the closest guess<br>⚡ <b>Quick Draw</b>: the fastest average guess<br>🧭 <b>Lost Tourist</b>: the farthest miss<br>📈 <b>Comeback Kid</b>: climbed the most places (2 or more)<br>💯 <b>Perfect</b>: a 5,000-point round</p>`;
 }
 function openModal(h) { $('#mbody').innerHTML = h; $('#modal').hidden = false; }
@@ -1082,7 +1090,7 @@ function statsRow() {
   const v = Object.values(LS.get('gc:stats', {})), avg = v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : 0;
   return statsRowHtml([v.length, 'Dailies'], [avg.toLocaleString(), 'Average'], [(v.length ? Math.max(...v) : 0).toLocaleString(), 'Best']);
 }
-// ---------- leaderboard (daily scores, /api/board) ----------
+// ---------- device id (Live ranks + Hall of Fame) ----------
 function pid() {
   const old = LS.get('gc:pid', '');
   if (typeof old === 'string' && /^[a-z0-9]{16}$/.test(old)) return old;
@@ -1091,49 +1099,30 @@ function pid() {
   let p = ''; for (let i = 0; i < 16; i++) p += (a[i] % 36).toString(36);
   LS.set('gc:pid', p); return p;
 }
-let lbPromise = null;
-// Posts a finished daily once per day. Always resolves (true = on the board), never throws.
-function submitBoard(g) {
-  g = g || game;
-  if (!g || g.mode !== 'daily' || g.phase !== 'final' || !settings.name) return Promise.resolve(false);
-  if (LS.get('gc:lbsent', '') === g.key) return Promise.resolve(true);
-  if (lbPromise) return lbPromise;
-  const pts = g.rounds.reduce((a, r) => a + (r.pts || 0), 0);
-  lbPromise = (async () => {
-    try {
-      const r = await fetch('api/board', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'submit', pid: pid(), name: settings.name, date: g.key, pts }) });
-      if (r.ok) { LS.set('gc:lbsent', g.key); boardDirty = true; return true; }
-    } catch (e) {}
-    return false;
-  })().then(ok => { lbPromise = null; return ok; });
-  return lbPromise;
-}
-function finalBoardLine() {
-  const el = $('#lbLine'); if (!el) return;
-  const done = ok => { const e = $('#lbLine'); if (e) e.textContent = ok ? 'Posted to the leaderboard ✓' : 'Leaderboard unavailable right now. It will retry from the home screen.'; };
-  const send = () => { el.textContent = 'Posting to the leaderboard…'; submitBoard(game).then(done); };
-  if (settings.name) { send(); return; }
-  el.innerHTML = '<div class="lbPost"><input id="lbName" maxlength="24" placeholder="Your name for the leaderboard" autocomplete="off"><button id="lbPost" class="primary">Post</button></div>';
-  $('#lbPost').onclick = () => {
-    const v = $('#lbName').value.trim().slice(0, 24);
-    if (!v) { toast('Enter a name'); return; }
-    settings.name = v; saveSettings(); send();
-  };
-  $('#lbName').onkeydown = e => { if (e.key === 'Enter') $('#lbPost').click(); };
-}
-let boardTab = 'week', boardData = null, boardFail = false, boardReq = 0, boardAt = 0, boardDirty = false;
-let boardKind = LS.get('gc:lbkind', 'daily') === 'live' ? 'live' : 'daily';
+// ---------- Office Standings + Hall of Fame (Live games only, /api/board?live=1) ----------
+// The six records, in board order. fmt(v) formats a best (km, ms, points, places or a count); also used by the final screen.
+const HOF_IDS = ['games', 'close', 'fast', 'margin', 'comeback', 'awards'];
+const plural = (n, w) => `${(+n || 0).toLocaleString()} ${w}${+n === 1 ? '' : 's'}`;
+const HOF_INFO = {
+  games: { icon: '🎮', title: 'Most games', fmt: v => plural(v, 'game') },
+  close: { icon: '🎯', title: 'Closest guess', fmt: v => fmtDist(+v || 0) },
+  fast: { icon: '⚡', title: 'Fastest guess', fmt: v => ((+v || 0) / 1000).toFixed(1) + ' s' },
+  margin: { icon: '💥', title: 'Biggest win margin', fmt: v => (+v || 0).toLocaleString() + ' pts' },
+  comeback: { icon: '📈', title: 'Biggest comeback', fmt: v => `up ${+v || 0} places` },
+  awards: { icon: '🏅', title: 'Most awards', fmt: v => plural(v, 'award') }
+};
 let liveData = null, liveFail = false, liveAt = 0, liveBusy = false;
-// Live board (rank games). Same 60 s reuse as the daily board; it also feeds the "Your rank" card.
+let hofOpen = null; // tapped record: {id, list|null (loading), fail}
+// One GET per home visit, reused for a minute; it also feeds the "Your rank" card.
 async function loadLive() {
   if (liveData && !liveFail && Date.now() - liveAt < 60000) { renderBoard(); return; }
   if (liveBusy) return; // a load is already on its way
   liveBusy = true;
   try {
-    const r = await fetch('api/board?live=1&pid=' + pid() + '&d=' + dateKey(new Date()), { cache: 'no-store' });
+    const r = await fetch('api/board?live=1&pid=' + pid(), { cache: 'no-store' });
     const j = r.ok ? await r.json() : null;
-    if (j && j.week && j.month && j.all) {
-      liveData = j; liveFail = false; liveAt = Date.now();
+    if (j && Array.isArray(j.people) && j.hof) {
+      liveData = j; liveFail = false; liveAt = Date.now(); hofOpen = null; // fresh records: close an old tap list
       liveMine = j.mine || { pts: 0, stars: 0, crown: false };
       renderRankCard(liveMine);
     } else liveFail = true;
@@ -1142,65 +1131,85 @@ async function loadLive() {
   if (liveFail && !liveMine) renderRankCard(null);
   renderBoard();
 }
-async function loadBoard() {
-  loadLive();
-  // reuse the last load for a minute (each GET costs ~13 database commands); a successful post forces a fresh one
-  if (boardData && !boardFail && !boardDirty && Date.now() - boardAt < 60000) { renderBoard(); return; }
-  const req = ++boardReq;
-  try {
-    const r = await fetch('api/board?pid=' + pid() + '&d=' + dateKey(new Date()), { cache: 'no-store' });
-    const j = r.ok ? await r.json() : null;
-    if (req !== boardReq) return;
-    if (j && j.week && j.month && j.all) { boardData = j; boardFail = false; boardAt = Date.now(); boardDirty = false; } else boardFail = true;
-  } catch (e) { if (req !== boardReq) return; boardFail = true; }
+function loadBoard() { return loadLive(); }
+const nextStepText = r => r.toNext === null ? '' : `${r.toNext} pts to ${r.step >= 3 ? 'Satellite' : 'next step'}`;
+const shortDate = at => { const t = +at; return t > 1e11 ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''; };
+function crownCardHtml(data) {
+  const people = data.people;
+  const crowned = people.filter(p => p.crown);
+  const names = data.crown && Array.isArray(data.crown.names) && data.crown.names.length ? data.crown.names : null;
+  const top = names ? (crowned[0] || null) : people[0];
+  if (!names && !top) return '';
+  const r = rankOf(top ? top.rp : 0);
+  const shown = names ? names : [top.name];
+  const ranks = names ? [...new Set(crowned.map(p => rankOf(p.rp).name))] : [r.name]; // none if the crown holder isn't listed
+  const st = top && shown.length === 1 ? starsText(Math.max(0, +top.stars || 0)) : '';
+  const sub = [ranks.join(' / '), st, names ? 'won last game' : 'on top'].filter(Boolean).join(' · ');
+  return `<div class="crownCard">${badgeSvg(r.i, 44)}<div><div class="ccName">${names ? '👑 ' : ''}${shown.map(esc).join(' &amp; ')}</div><div class="ccSub">${sub}</div></div></div>`;
+}
+function standingsHtml(people) {
+  const groups = [];
+  people.forEach(p => {
+    const r = rankOf(p.rp); let g = groups.find(x => x.i === r.i);
+    if (!g) { g = { i: r.i, name: r.name, rows: [] }; groups.push(g); }
+    g.rows.push([p, r]);
+  });
+  groups.sort((a, b) => b.i - a.i);
+  return groups.map(g => `<div class="tierHead">${g.name}</div>` + g.rows.map(([p, r]) => {
+    const st = starsText(Math.max(0, +p.stars || 0));
+    const right = p.me ? `<span class="lbScore"><small>${nextStepText(r)}</small></span>` : '';
+    return `<div class="lbRow sbRow${p.me ? ' me' : ''}"><span class="lbName">${badgeSvg(r.i, 28)} ${p.crown ? '👑 ' : ''}${esc(p.name)}${p.me ? ' (you)' : ''}${st ? ' <span class="rtStars">' + st + '</span>' : ''}</span>${right}</div>`;
+  }).join('')).join('');
+}
+function hofCellHtml(id, holders) {
+  const info = HOF_INFO[id], h = Array.isArray(holders) ? holders : [];
+  let val;
+  if (!h.length) val = '<div class="hofVal muted">—, not set yet</div>';
+  else {
+    const where = h.length === 1 && h[0].where ? ' · ' + esc(h[0].where) : '';
+    const date = shortDate(h[0].at);
+    val = `<div class="hofVal">${h.map(x => esc(x.name)).join(', ')} · ${info.fmt(h[0].v)}${where}</div>${date ? `<div class="hofDate">${date}</div>` : ''}`;
+  }
+  return `<button class="hofCell${hofOpen && hofOpen.id === id ? ' on' : ''}" data-h="${id}"><div class="hofHead">${info.icon} ${info.title}</div>${val}</button>`;
+}
+function hofListHtml() {
+  if (!hofOpen) return '';
+  const info = HOF_INFO[hofOpen.id];
+  let body;
+  if (hofOpen.fail) body = '<div class="lbMsg">Unavailable right now</div>';
+  else if (!hofOpen.list) body = '<div class="lbMsg">Loading…</div>';
+  else if (!hofOpen.list.length) body = '<div class="lbMsg">Nobody yet.</div>';
+  else body = hofOpen.list.map(e => `<div class="lbRow${e.me ? ' me' : ''}"><span class="lbRank">${+e.rank || ''}.</span><span class="lbName">${esc(e.name)}${e.me ? ' (you)' : ''}</span><span class="lbScore">${info.fmt(e.v)}${e.where ? ' <small>· ' + esc(e.where) + '</small>' : ''}${shortDate(e.at) ? ' <small>· ' + shortDate(e.at) + '</small>' : ''}</span></div>`).join('');
+  return `<div class="hofList"><div class="hofListTitle">${info.icon} ${info.title}: everyone's best</div>${body}</div>`;
+}
+// Tap a record: fetch everyone's best for it (only on tap, ~3 database commands). Tap again to close.
+async function openHofList(id) {
+  if (!HOF_INFO[id]) return;
+  if (hofOpen && hofOpen.id === id) { hofOpen = null; renderBoard(); return; }
+  const mine = hofOpen = { id, list: null, fail: false };
   renderBoard();
+  try {
+    const r = await fetch('api/board?live=1&hof=' + id + '&pid=' + pid(), { cache: 'no-store' });
+    const j = r.ok ? await r.json() : null;
+    if (j && Array.isArray(j.list)) mine.list = j.list; else mine.fail = true;
+  } catch (e) { mine.fail = true; }
+  if (hofOpen === mine) renderBoard();
 }
 function renderBoard() {
   const el = $('#hBoard'); if (!el) return;
-  const tabs = [['week', 'Week'], ['month', 'Month'], ['all', 'All-time']];
-  const isLive = boardKind === 'live', data = isLive ? liveData : boardData, failed = isLive ? liveFail : boardFail;
   let body;
-  if (failed) body = '<div class="lbMsg">Leaderboard unavailable</div>';
-  else if (!data) body = '<div class="lbMsg">Loading…</div>';
+  if (!liveData) body = `<div class="lbMsg">${liveFail ? 'Leaderboard unavailable' : 'Loading…'}</div>`;
   else {
-    const b = data[boardTab], all = boardTab === 'all', me = b.me;
-    let row;
-    if (isLive) row = (e, you) => {
-      const r = rankOf(e.rp), crown = e.crown ? '👑 ' : '', st = starsText(Math.max(0, +e.stars || 0));
-      const nm = `${crown}${badgeSvg(r.i, 32)} ${esc(e.name)}${you ? ' (you)' : ''}${st ? ' <span class="rtStars">' + st + '</span>' : ''}`;
-      const right = all ? `${(+e.score || 0).toLocaleString()} <small>pts</small>` : `<small>· </small>${+e.wins || 0} <small>${+e.wins === 1 ? 'win' : 'wins'}</small>`;
-      const sub = all ? ` <small>${r.name}</small>${stepDots(r)}` : '';
-      return `<div class="lbRow${you ? ' me' : ''}"><span class="lbRank">${e.rank}.</span><span class="lbName">${nm}${sub}</span><span class="lbScore">${right}</span></div>`;
-    };
-    else row = (e, you) => `<div class="lbRow${you ? ' me' : ''}"><span class="lbRank">${e.rank}.</span><span class="lbName">${e.rp !== undefined ? rankTag(e, 32) + ' ' : ''}${esc(e.name)}${you ? ' (you)' : ''}</span><span class="lbScore">${(+e.score || 0).toLocaleString()} <small>${all ? 'avg · ' + (e.games || 0) + ' games' : 'pts'}</small></span></div>`;
-    const isMe = e => me && me.rank === e.rank && me.name === e.name;
-    body = '';
-    if (!isLive && all && !(me && me.rank)) body += `<div class="lbMsg">Play ${b.min || 10} dailies to join (${me ? me.games : 0}/${b.min || 10})</div>`;
-    body += b.top.length ? b.top.map(e => row(e, isMe(e))).join('') : `<div class="lbMsg">${isLive ? 'No live games yet.' : 'No scores yet. Be the first!'}</div>`;
-    if (me && me.rank && !b.top.some(isMe)) body += '<div class="lbSep"></div>' + row(me, true);
+    const people = liveData.people || [];
+    body = people.length ? crownCardHtml(liveData) + standingsHtml(people)
+      : '<div class="lbMsg">No Live games yet. Play a Live room with 4+ people to get on the board.</div>';
+    body += '<div class="hofTitle">Hall of Fame</div><div class="hofGrid">' + HOF_IDS.map(id => hofCellHtml(id, liveData.hof[id])).join('') + '</div>' + hofListHtml();
   }
-  // today's daily is done but never posted because no name is set: ask for one right here (Daily side only)
-  const g = LS.get('gc:g:' + dateKey(new Date()), null);
-  const ask = !isLive && !settings.name && g && g.mode === 'daily' && g.phase === 'final' && LS.get('gc:lbsent', '') !== g.key;
-  const typed = $('#hbName') ? $('#hbName').value : '';
-  const askHtml = ask ? `<div class="lbMsg">Add your name to post today's ${g.rounds.reduce((a, r) => a + (r.pts || 0), 0).toLocaleString()} pts</div><div class="lbPost"><input id="hbName" maxlength="24" placeholder="Your name for the leaderboard" autocomplete="off"><button id="hbPost" class="primary">Post</button></div>` : '';
-  const kinds = '<div class="lbTabs lbKind">' + [['daily', 'Daily'], ['live', 'Live']].map(([k, n]) => `<button data-k="${k}" class="${k === boardKind ? 'on' : ''}">${n}</button>`).join('') + '</div>';
-  el.innerHTML = '<div class="optsTitle">🏆 Leaderboard</div>' + kinds + askHtml + '<div class="lbTabs">' + tabs.map(([k, n]) => `<button data-t="${k}" class="${k === boardTab ? 'on' : ''}">${n}</button>`).join('') + '</div>' + body;
-  if (ask) { $('#hbName').value = typed; $('#hbName').onkeydown = e => { if (e.key === 'Enter') $('#hbPost').click(); }; }
+  el.innerHTML = '<div class="optsTitle">🏆 Office Standings</div>' + body;
 }
 $('#hBoard').onclick = e => {
-  if (e.target.id === 'hbPost') {
-    const v = $('#hbName').value.trim().slice(0, 24);
-    if (!v) { toast('Enter a name'); return; }
-    settings.name = v; saveSettings();
-    const g = LS.get('gc:g:' + dateKey(new Date()), null);
-    renderBoard(); submitBoard(g).then(ok => { if (!ok) toast('Leaderboard unavailable right now'); loadBoard(); });
-    return;
-  }
-  const k = e.target.closest && e.target.closest('button[data-k]');
-  if (k) { boardKind = k.dataset.k === 'live' ? 'live' : 'daily'; LS.set('gc:lbkind', boardKind); renderBoard(); if (boardKind === 'live') loadLive(); return; }
-  const t = e.target.closest && e.target.closest('button[data-t]');
-  if (t) { boardTab = t.dataset.t; renderBoard(); }
+  const c = e.target.closest && e.target.closest('.hofCell');
+  if (c) openHofList(c.dataset.h);
 };
 
 // ---------- ranks ----------
@@ -1270,7 +1279,7 @@ function renderRankCard(mine) {
   const el = $('#hRank'); if (!el) return;
   if (!mine) { el.innerHTML = `<div class="rankCard"><div class="rcBody"><div class="rcName">Your rank</div><div class="rcNext">${liveFail ? 'unavailable' : 'loading…'}</div></div></div>`; return; }
   const pts = Math.max(0, +mine.pts || 0), r = rankOf(pts), stars = Math.max(0, +mine.stars || 0);
-  const next = r.toNext === null ? '' : `<div class="rcNext">${r.toNext} pts to ${r.step >= 3 ? 'Satellite' : 'next step'}</div>`;
+  const next = r.toNext === null ? '' : `<div class="rcNext">${nextStepText(r)}</div>`;
   el.innerHTML = `<div class="rankCard">${badgeSvg(r.i, 64)}<div class="rcBody"><div class="rcName">${r.name}${mine.crown ? ' 👑' : ''}</div>${stepDots(r)}${next}${stars ? `<div class="rcStars">${starsText(stars)}</div>` : ''}<a href="#" class="rcHow">How ranks work</a></div></div>`;
   const a = el.querySelector('.rcHow');
   if (a) a.onclick = e => {
@@ -1306,7 +1315,7 @@ function renderHome() {
   $('#hStatsRow').innerHTML = statsRow();
   renderRankCard(liveMine);
   renderBoard();
-  submitBoard(g).then(loadBoard);
+  loadBoard();
   renderMeters();
   loadShared().then(renderMeters);
 }

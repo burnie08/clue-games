@@ -149,7 +149,7 @@ function liveBrowser(name, pidv) {
   w.fetch = async (u, o) => {
     if (String(u).includes('api/room')) { const { status, j } = await callApi(JSON.parse(o.body)); return { ok: status < 300, status, json: async () => j }; }
     if (String(u).includes('api/config')) return { ok: true, status: 200, json: async () => ({ googleMapsKey: '' }) };
-    if (String(u).includes('api/board') && String(u).includes('live=1')) { w.__liveCalls = (w.__liveCalls || 0) + 1; const e = { top: [], me: null }; return { ok: true, status: 200, json: async () => ({ week: e, month: e, all: e, mine: { pts: 40, stars: 1, crown: false } }) }; }
+    if (String(u).includes('api/board') && String(u).includes('live=1')) { w.__liveCalls = (w.__liveCalls || 0) + 1; return { ok: true, status: 200, json: async () => ({ crown: null, people: [], hof: { games: [], close: [], fast: [], margin: [], comeback: [], awards: [] }, mine: { pts: 40, stars: 1, crown: false } }) }; }
     return { ok: false, status: 503, json: async () => ({ error: 'nodb' }) };
   };
   w.eval(fs.readFileSync(path.join(ROOT, 'data/world.js'), 'utf8'));
@@ -288,7 +288,8 @@ async function liveSection() {
   check('3-player room: no page errors', r3.bs.every(b => b.errors.length === 0), r3.bs.map(b => b.errors));
 }
 
-// ===================== Daily | Live leaderboard switch (Task 7) =====================
+// ===================== Office Standings + Hall of Fame (live board) =====================
+const IDS = ['games', 'close', 'fast', 'margin', 'comeback', 'awards'];
 function boardBrowser(opts) {
   opts = opts || {};
   const dom = new JSDOM(pageHtml, { runScripts: 'outside-only', url: 'https://clue-games.vercel.app/geo-clue.html' });
@@ -296,23 +297,36 @@ function boardBrowser(opts) {
   w.HTMLMediaElement.prototype.load = () => {}; w.HTMLMediaElement.prototype.play = () => Promise.resolve(); w.HTMLMediaElement.prototype.pause = () => {};
   w.requestAnimationFrame = () => 0; w.cancelAnimationFrame = () => {};
   w.localStorage.setItem('gc:settings', JSON.stringify({ key: 'AIzaX', name: 'Sam' }));
-  if (opts.kind) w.localStorage.setItem('gc:lbkind', JSON.stringify(opts.kind));
   const errors = []; w.addEventListener('error', e => errors.push(e.message));
-  const calls = { live: 0, daily: 0 };
-  const e = (rank, name, x) => Object.assign({ rank, name, rp: 34, stars: 0, crown: false }, x);
-  const liveJ = opts.emptyLive ? { week: { key: 'k', top: [], me: null }, month: { key: 'm', top: [], me: null }, all: { top: [], me: null }, mine: { pts: 0, stars: 0, crown: false } } : {
-    week: { key: 'k', top: [e(1, 'Sam', { wins: 2, pts: 7, stars: 3, crown: true }), e(2, '<b>Zed</b>', { wins: 1, pts: 3, rp: 0 })], me: null },
-    month: { key: 'm', top: [e(1, 'Sam', { wins: 2, pts: 7 })], me: null },
-    all: { top: [e(1, 'Sam', { score: 34, stars: 3, crown: true })], me: null },
-    mine: { pts: 34, stars: 7, crown: true } };
-  const dailyJ = { week: { key: 'k', top: [{ rank: 1, name: 'Ann', score: 20000, rp: 22, stars: 2, crown: false }, { rank: 2, name: 'Old', score: 100 }], me: null },
-    month: { key: 'm', top: [], me: null }, all: { top: [], me: null, min: 10 } };
-  w.fetch = async u => {
-    if (String(u).includes('api/board') && String(u).includes('live=1')) { calls.live++; if (opts.liveFail) return { ok: false, status: 503, json: async () => ({}) }; return { ok: true, status: 200, json: async () => liveJ }; }
-    if (String(u).includes('api/board')) { calls.daily++; return { ok: true, status: 200, json: async () => dailyJ }; }
+  const calls = { live: 0, hof: [], other: 0, posts: 0, urls: [] };
+  const AT = Date.UTC(2026, 11, 3, 12);
+  const people = [
+    { name: 'Sam', rp: 120, stars: 3, crown: true, me: false },     // Globetrotter
+    { name: 'Priya', rp: 75, stars: 2, crown: !opts.singleCrown, me: false },  // Explorer
+    { name: 'You', rp: 44, stars: 1, crown: false, me: true },      // Navigator, 3 pts to next step
+    { name: '<b>Zed</b>', rp: 42, stars: 0, crown: false, me: false } // Navigator
+  ];
+  let liveJ = {
+    crown: opts.noCrown ? null : { names: opts.singleCrown ? ['Sam'] : ['Sam', 'Priya'], at: AT },
+    people: opts.noCrown ? people.map(p => Object.assign({}, p, { crown: false })) : people,
+    hof: { games: [{ name: 'Alex', v: 23 }], close: [{ name: 'Priya', v: 0.042, at: AT, where: '<i>Kyoto</i>' }], fast: [{ name: 'Alex', v: 3100, at: AT }],
+      margin: [{ name: 'Sam', v: 6120, at: AT }], comeback: [], awards: [{ name: 'Priya', v: 17 }, { name: 'Sam', v: 17 }] },
+    mine: { pts: 44, stars: 1, crown: false } };
+  if (opts.noMe) { liveJ.people = liveJ.people.map(p => Object.assign({}, p, { me: false })); liveJ.mine = { pts: 0, stars: 0, crown: false }; }
+  if (opts.empty) liveJ = { crown: null, people: [], hof: { games: [], close: [], fast: [], margin: [], comeback: [], awards: [] }, mine: { pts: 0, stars: 0, crown: false } };
+  const lists = { close: [{ rank: 1, name: 'Priya', v: 0.042, at: AT, where: 'Kyoto', me: false }, { rank: 2, name: 'You', v: 3.2, at: AT, where: 'Lima', me: true }, { rank: 3, name: '<i>Q</i>', v: 50, at: AT, me: false }] };
+  w.fetch = async (u, o) => {
+    u = String(u); calls.urls.push(u);
+    if (o && o.method === 'POST') calls.posts++;
+    if (u.includes('api/board') && u.includes('live=1')) {
+      const q = new URL(u, 'https://x/').searchParams;
+      if (q.get('hof')) { calls.hof.push(q.get('hof')); const id = q.get('hof'); return { ok: true, status: 200, json: async () => ({ id, list: lists[id] || [] }) }; }
+      calls.live++; if (opts.liveFail) return { ok: false, status: 503, json: async () => ({}) }; return { ok: true, status: 200, json: async () => liveJ };
+    }
+    if (u.includes('api/board')) { calls.other++; return { ok: true, status: 200, json: async () => ({}) }; }
     return { ok: false, status: 503, json: async () => ({ error: 'nodb' }) };
   };
-  w.eval(pageSrc);
+  w.eval(pageSrc + ';window.__HOF=HOF_INFO;');
   return { w, d, errors, calls, txt: () => d.querySelector('#hBoard').textContent.replace(/\s+/g, ' ').trim() };
 }
 async function giveHostSection() {
@@ -359,30 +373,79 @@ async function giveHostSection() {
   for (const b of bs) { b.w.__t.live() && b.w.eval('leaveRoom()'); }
 }
 async function boardSection() {
-  console.log('--- Daily | Live switch ---');
+  console.log('--- Office Standings ---');
   let b = boardBrowser(); await sleep(150);
-  const kinds = () => [...b.d.querySelectorAll('#hBoard [data-k]')].map(x => x.textContent);
-  check('home shows a Daily | Live switch, Daily selected', kinds().join('|') === 'Daily|Live' && b.d.querySelector('#hBoard [data-k="daily"]').className.includes('on'), kinds());
-  check('daily row with rp has a badge, row without rp does not', /<svg/.test(b.d.querySelectorAll('#hBoard .lbRow')[0].innerHTML) && !/<svg/.test(b.d.querySelectorAll('#hBoard .lbRow')[1].innerHTML));
-  check('home loaded Live once (feeds the card)', b.calls.live === 1, b.calls);
-  check('#hRank shows the Live "mine" data (34 pts = Wayfinder, 🏆⭐⭐, 👑)', /Wayfinder/.test(b.d.querySelector('#hRank').textContent) && /🏆⭐⭐/.test(b.d.querySelector('#hRank').textContent) && /👑/.test(b.d.querySelector('#hRank').textContent), b.d.querySelector('#hRank').textContent);
-  b.d.querySelector('#hBoard [data-k="live"]').click(); await sleep(50);
-  check('clicking Live within 60 s does not refetch', b.calls.live === 1, b.calls);
   let t = b.txt();
-  check('Week row: "1. 👑 <badge> Sam ⭐⭐⭐ · 2 wins" shape', /1\.👑 Sam ⭐⭐⭐· 2 wins/.test(t) && /<svg/.test(b.d.querySelector('#hBoard .lbRow').innerHTML) && /^1\.👑/.test(b.d.querySelector('#hBoard .lbRow').textContent.trim()), t);
-  check('names are escaped on the Live board', !b.d.querySelector('#hBoard .lbName b') && /<b>Zed<\/b>/.test(t), t);
-  b.d.querySelector('#hBoard [data-t="all"]').click(); await sleep(20);
+  console.log('      board:', t.slice(0, 400));
+  check('title "🏆 Office Standings"', b.d.querySelector('#hBoard .optsTitle') && b.d.querySelector('#hBoard .optsTitle').textContent.trim() === '🏆 Office Standings', t.slice(0, 40));
+  check('no Daily/Live switch, no Week/Month tabs', !b.d.querySelector('#hBoard button[data-k]') && !b.d.querySelector('#hBoard button[data-t]') && !/Week|Month|All-time/.test(t), t.slice(0, 80));
+  check('home made exactly one api/board GET (live=1), no daily GET, no POST', b.calls.live === 1 && b.calls.other === 0 && b.calls.posts === 0 && b.calls.urls.filter(u => u.includes('api/board')).length === 1, b.calls);
+  check('#hRank shows the Live "mine" data (44 pts = Navigator)', /Navigator/.test(b.d.querySelector('#hRank').textContent), b.d.querySelector('#hRank').textContent);
+  const cc = b.d.querySelector('#hBoard .crownCard'), ct = cc ? cc.textContent.replace(/\s+/g, ' ') : '';
+  check('crown card: shared win lists both names, 👑, holder rank name, "won last game"', !!cc && /Sam/.test(ct) && /Priya/.test(ct) && /👑/.test(ct) && /Globetrotter/.test(ct) && /won last game/.test(ct) && cc.innerHTML.includes('<svg'), ct);
+  const heads = [...b.d.querySelectorAll('#hBoard .tierHead')].map(x => x.textContent.trim());
+  check('tier headings high→low, only tiers with people', heads.join('|') === 'Globetrotter|Explorer|Navigator', heads);
+  const rows = [...b.d.querySelectorAll('#hBoard .sbRow')];
+  check('4 people rows, each with a badge', rows.length === 4 && rows.every(r => r.innerHTML.includes('<svg')), rows.length);
+  const me = b.d.querySelectorAll('#hBoard .sbRow.me');
+  const cardNext = (b.d.querySelector('#hRank .rcNext') || {}).textContent;
+  check('own row has class me and "3 pts to next step" (same text as rank card)', me.length === 1 && /You/.test(me[0].textContent) && /3 pts to next step/.test(me[0].textContent) && cardNext === '3 pts to next step', [me.length && me[0].textContent, cardNext]);
+  check('other rows have no "pts to" text', rows.filter(r => !r.classList.contains('me')).every(r => !/pts to/.test(r.textContent)));
+  check('crowned rows show 👑, stars shown', /👑/.test(rows[0].textContent) && /⭐⭐⭐/.test(rows[0].textContent) && /👑/.test(rows[1].textContent) && !/👑/.test(rows[2].textContent), rows.map(r => r.textContent));
+  check('names escaped (no <b> or <i> element from data)', !b.d.querySelector('#hBoard .sbRow b') && !b.d.querySelector('#hBoard .hofCell i') && /<b>Zed<\/b>/.test(t) && /<i>Kyoto<\/i>/.test(t), t);
+  const cells = [...b.d.querySelectorAll('#hBoard .hofCell')];
+  check('Hall of Fame: six cells in IDS order', cells.length === 6 && cells.map(c => c.dataset.h).join() === IDS.join(), cells.map(c => c.dataset.h));
+  const ctext = id => { const c = b.d.querySelector(`#hBoard .hofCell[data-h="${id}"]`); return c ? c.textContent.replace(/\s+/g, ' ').trim() : ''; };
+  console.log('      cells:', cells.map(c => c.textContent.replace(/\s+/g, ' ').trim()).join(' | '));
+  check('🎮 Most games: Alex · 23 games', /🎮/.test(ctext('games')) && /Most games/.test(ctext('games')) && /Alex/.test(ctext('games')) && /23 games/.test(ctext('games')), ctext('games'));
+  const d42 = b.w.eval('fmtDist(0.042)');   // 42 m, or 138 ft in miles
+  check('🎯 Closest guess: Priya · 42 m (fmtDist) · Kyoto', /🎯/.test(ctext('close')) && /Closest guess/.test(ctext('close')) && /Priya/.test(ctext('close')) && ctext('close').includes('Priya · ' + d42 + ' · ') && /Kyoto/.test(ctext('close')), ctext('close'));
+  check('⚡ Fastest guess: 3.1 s', /⚡/.test(ctext('fast')) && /Fastest guess/.test(ctext('fast')) && /3\.1 s/.test(ctext('fast')), ctext('fast'));
+  check('💥 Biggest win margin: 6,120 pts', /💥/.test(ctext('margin')) && /Biggest win margin/.test(ctext('margin')) && /6,120 pts/.test(ctext('margin')), ctext('margin'));
+  check('📈 Biggest comeback empty: "not set yet"', /📈/.test(ctext('comeback')) && /Biggest comeback/.test(ctext('comeback')) && /not set yet/i.test(ctext('comeback')), ctext('comeback'));
+  check('🏅 Most awards tie: both names, 17 awards', /🏅/.test(ctext('awards')) && /Priya/.test(ctext('awards')) && /Sam/.test(ctext('awards')) && /17 awards/.test(ctext('awards')), ctext('awards'));
+  check('dated records show a small date', /Dec/.test(ctext('close')) && !/Dec/.test(ctext('games')), ctext('close'));
+  check('HOF_INFO is a global with six entries', Object.keys(b.w.__HOF || {}).join() === IDS.join());
+  check('HOF_INFO fmt: comeback "up 4 places", fast "3.1 s"', b.w.__HOF.comeback.fmt(4) === 'up 4 places' && b.w.__HOF.fast.fmt(3100) === '3.1 s' && b.w.__HOF.margin.fmt(6120) === '6,120 pts' && b.w.__HOF.games.fmt(1) === '1 game');
+
+  console.log('--- record tap list ---');
+  b.d.querySelector('#hBoard .hofCell[data-h="close"]').click(); await sleep(50);
+  check('click fetches ?live=1&hof=close', b.calls.hof.join() === 'close' && b.calls.urls.some(u => /api\/board\?live=1&hof=close&pid=[a-z0-9]{16}/.test(u)), b.calls.urls);
+  const lr = [...b.d.querySelectorAll('#hBoard .hofList .lbRow')];
+  console.log('      list:', lr.map(r => r.textContent.replace(/\s+/g, ' ').trim()).join(' | '));
+  check('list shows every row (3), ranked, own row marked', lr.length === 3 && /^1\./.test(lr[0].textContent.trim()) && /Priya/.test(lr[0].textContent) && lr[1].classList.contains('me') && lr[1].textContent.includes(b.w.eval('fmtDist(3.2)')) && /Lima/.test(lr[1].textContent) && !lr[0].classList.contains('me'), lr.map(r => r.className));
+  check('list title names the record', /Closest guess/.test((b.d.querySelector('#hBoard .hofList') || {}).textContent || ''));
+  check('list names escaped', !b.d.querySelector('#hBoard .hofList i'));
+  check('tapped cell is marked open', b.d.querySelector('#hBoard .hofCell[data-h="close"]').classList.contains('on'));
+  b.d.querySelector('#hBoard .hofCell[data-h="close"]').click(); await sleep(50);
+  check('second click closes it (no new fetch)', !b.d.querySelector('#hBoard .hofList') && b.calls.hof.length === 1, b.calls.hof);
+  b.d.querySelector('#hBoard .hofCell[data-h="comeback"]').click(); await sleep(50);
+  check('empty record list says nobody yet', /Nobody yet/i.test((b.d.querySelector('#hBoard .hofList') || {}).textContent || ''), b.txt().slice(-80));
+  b.w.renderHome(); await sleep(50);
+  check('re-render within 60 s: no refetch, list stays open', b.calls.live === 1 && !!b.d.querySelector('#hBoard .hofList'), b.calls.live);
+  check('board: no page errors', b.errors.length === 0, b.errors);
+
+  b = boardBrowser({ singleCrown: true }); await sleep(150);
+  let cct = (b.d.querySelector('#hBoard .crownCard') || {}).textContent || '';
+  check('single crown: Sam, Globetrotter, ⭐⭐⭐, not Priya', /Sam/.test(cct) && /Globetrotter/.test(cct) && /⭐⭐⭐/.test(cct) && !/Priya/.test(cct), cct);
+
+  b = boardBrowser({ noCrown: true }); await sleep(150);
+  cct = (b.d.querySelector('#hBoard .crownCard') || {}).textContent || '';
+  check('no crown: top person "on top", no 👑, no "won last game"', /Sam/.test(cct) && /on top/.test(cct) && !/👑/.test(cct) && !/won last game/.test(cct) && b.errors.length === 0, cct);
+
+  b = boardBrowser({ noMe: true }); await sleep(150);
+  check('visitor with no games: board renders, no own row, no errors', b.d.querySelectorAll('#hBoard .sbRow').length === 4 && !b.d.querySelector('#hBoard .sbRow.me') && b.errors.length === 0 && /Tourist/.test(b.d.querySelector('#hRank').textContent), b.errors);
+
+  b = boardBrowser({ empty: true }); await sleep(150);
   t = b.txt();
-  check('All-time row: rank name, step dots and "34 pts"', /Wayfinder/.test(t) && /34 pts/.test(t) && b.d.querySelectorAll('#hBoard .lbRow .dot').length === 3, t);
-  check('Live: no "post your daily" prompt, no page errors', !b.d.querySelector('#hbName') && b.errors.length === 0, b.errors);
-  check('choice saved in gc:lbkind', JSON.parse(b.w.localStorage.getItem('gc:lbkind')) === 'live');
+  check('empty: "No Live games yet. Play a Live room with 4+ people to get on the board."', t.includes('No Live games yet. Play a Live room with 4+ people to get on the board.') && !b.d.querySelector('#hBoard .crownCard') && b.d.querySelectorAll('#hBoard .hofCell').length === 6 && !/NaN|undefined/.test(t) && b.errors.length === 0, t);
 
-  b = boardBrowser({ kind: 'live' }); await sleep(150);
-  check('reload remembers Live', b.d.querySelector('#hBoard [data-k="live"]').className.includes('on') && /2 wins/.test(b.txt()), b.txt());
+  b = boardBrowser({ liveFail: true }); await sleep(150);
+  check('Live GET failing: "Leaderboard unavailable", card says unavailable, not Tourist, no errors', /Leaderboard unavailable/.test(b.txt()) && /Your rank/.test(b.d.querySelector('#hRank').textContent) && /unavailable/.test(b.d.querySelector('#hRank').textContent) && !/Tourist/.test(b.d.querySelector('#hRank').textContent) && b.errors.length === 0, b.txt());
 
-  b = boardBrowser({ kind: 'live', emptyLive: true }); await sleep(150);
-  check('empty Live list says "No live games yet."', /No live games yet\./.test(b.txt()) && /Tourist/.test(b.d.querySelector('#hRank').textContent) && !/NaN|undefined/.test(b.txt() + b.d.querySelector('#hRank').textContent), b.txt());
-
-  b = boardBrowser({ kind: 'live', liveFail: true }); await sleep(150);
-  check('Live GET failing: "Leaderboard unavailable", card says unavailable, not Tourist', /Leaderboard unavailable/.test(b.txt()) && /Your rank/.test(b.d.querySelector('#hRank').textContent) && /unavailable/.test(b.d.querySelector('#hRank').textContent) && !/Tourist/.test(b.d.querySelector('#hRank').textContent), b.txt());
+  console.log('--- help: Hall of Fame ---');
+  b.w.eval('openHelp')();
+  const ht = b.d.querySelector('#mbody').textContent.replace(/\s+/g, ' ');
+  check('help has a Hall of Fame paragraph (six records, 4+, tap)', /Hall of Fame/.test(ht) && /4\+|4 or more/.test(ht) && /[Tt]ap/.test(ht) && ['Most games', 'Closest guess', 'Fastest guess', 'Biggest win margin', 'Biggest comeback', 'Most awards'].every(x => ht.includes(x)), ht.slice(ht.indexOf('Hall of Fame') - 10, ht.indexOf('Hall of Fame') + 300));
+  check('help: no daily leaderboard text', !/daily leaderboard|post your daily|dailies to join/i.test(ht));
 }
