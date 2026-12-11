@@ -103,6 +103,7 @@ async function awardGame(room, data) {
     const stats = gameStats(list.map(p => ({ pid: p.pid, name: p.name,
       g: Array.from({ length: ROUNDS }, (_, r) => data.guesses[r + ':' + p.sid] || null) })), room.rounds);
     awards = stats.awards.map(a => ({ icon: a.icon, title: a.title, detail: a.detail, counts: a.counts,
+      ...(typeof a.km === 'number' ? { km: a.km } : {}), ...(a.where ? { where: a.where } : {}),
       names: a.perfect ? a.pids.map(pid => nameOf(pid) + ' ×' + a.perfect[pid]) : a.pids.map(nameOf) }));
     const reads = [];
     BEST_IDS.forEach(id => reads.push(['ZMSCORE', 'gc:rk:hof:' + id, ...pids], [LOWER_BETTER.includes(id) ? 'ZRANGE' : 'ZREVRANGE', 'gc:rk:hof:' + id, 0, 0, 'WITHSCORES']));

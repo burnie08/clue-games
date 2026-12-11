@@ -59,6 +59,7 @@ s = H.gameStats(mk([
 const byTitle = t => s.awards.find(a => a.title === t);
 check('award order', s.awards.map(a => a.title).join() === 'Sharpshooter,Quick Draw,Lost Tourist,Perfect', s.awards.map(a => a.title));
 check('Sharpshooter = min single km', byTitle('Sharpshooter').pids.join() === 'A' && byTitle('Sharpshooter').icon === '🎯' && byTitle('Sharpshooter').counts === true);
+check('Sharpshooter/Lost Tourist carry raw km', byTitle('Sharpshooter').km === 0.5 && byTitle('Lost Tourist').km === 900 && byTitle('Sharpshooter').where === 'Japan', [byTitle('Sharpshooter'), byTitle('Lost Tourist')]);
 check('Quick Draw = min average t', byTitle('Quick Draw').pids.join() === 'B' && byTitle('Quick Draw').detail === 'avg 1.0 s', byTitle('Quick Draw'));
 check('Lost Tourist = max km, not counted', byTitle('Lost Tourist').pids.join() === 'B' && byTitle('Lost Tourist').counts === false);
 check('Perfect all equal', byTitle('Perfect').pids.join() === 'A,B' && byTitle('Perfect').detail === '1 perfect round' && byTitle('Perfect').counts === true, byTitle('Perfect'));

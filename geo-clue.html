@@ -1184,7 +1184,7 @@ function hofListHtml() {
 }
 // Tap a record: fetch everyone's best for it (only on tap, ~3 database commands). Tap again to close.
 async function openHofList(id) {
-  if (!HOF_INFO[id]) return;
+  if (!HOF_IDS.includes(id)) return;
   if (hofOpen && hofOpen.id === id) { hofOpen = null; renderBoard(); return; }
   const mine = hofOpen = { id, list: null, fail: false };
   renderBoard();
@@ -1753,8 +1753,12 @@ function showLiveFinal(d) {
   const top = st.length ? st[0].tot : 0, wn = st.filter(x => x.tot === top).map(x => esc(x.name));
   const winnersText = !wn.length ? 'wins' : wn.length === 1 ? wn[0] + ' wins' : wn.slice(0, -1).join(', ') + ' and ' + wn[wn.length - 1] + ' win';
   // counted games bring the server's awards (and any new Hall of Fame records); uncounted or old rooms use the page's own
-  const awards = rk && Array.isArray(rk.awards) ? rk.awards : liveAwards(d), awardLine = a => `${a.icon} ${a.title} · ${a.names.join(', ')} · ${a.detail}`;
-  const records = rk && Array.isArray(rk.records) ? rk.records.filter(x => x && HOF_IDS.includes(x.id)) : [];
+  const goodA = a => a && typeof a === 'object' && Array.isArray(a.names);
+  const awards = rk && Array.isArray(rk.awards) ? rk.awards.filter(goodA) : liveAwards(d);
+  // server detail is metric; rebuild it in the player's own units when the raw distance came along
+  const awardDetail = a => typeof a.km === 'number' && isFinite(a.km) ? (a.title === 'Sharpshooter' ? (a.where ? a.where + ' · ' : '') + fmtDist(a.km) : a.title === 'Lost Tourist' ? `${fmtDist(a.km)} off` : a.detail) : a.detail;
+  const awardLine = a => `${a.icon} ${a.title} · ${a.names.join(', ')} · ${awardDetail(a)}`;
+  const records = rk && Array.isArray(rk.records) ? rk.records.filter(x => x && HOF_IDS.includes(x.id) && Array.isArray(x.names)) : [];
   const recLine = x => `🏆 New record: ${HOF_INFO[x.id].title} · ${(x.names || []).join(', ')} · ${HOF_INFO[x.id].fmt(x.v)}${x.where ? ' · ' + x.where : ''}`;
   $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:1px">Final results · Room ${esc(d.room.code)}</div>
     <h2>🏆 ${winnersText}!</h2>${rankHtml}
