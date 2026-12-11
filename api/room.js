@@ -9,6 +9,8 @@
 //        gc:room:CODE:r  → one-time award lock: "1" (30 s expiry) while a finished Geo Clue room hands out rank points, then the ranked JSON
 // Ranks (Geo Clue only, lib/ranks.js): gc:rk:pts zset pid→points, gc:rk:stars hash pid→wins, gc:rk:names hash pid→name,
 //        gc:rk:crown JSON {pids,names,at} of the last counted winner(s), gc:rk:w:MONDAY / gc:rk:m:YYYY-MM zsets pid→weekScore
+// Hall of Fame (lib/hof.js, written once per counted game): gc:rk:hof:close|fast|margin|comeback zsets pid→personal best,
+//        gc:rk:hofd:<same id> hashes pid→{v,at,name,where?}, gc:rk:games / gc:rk:awards zsets pid→counts. room.ranked also gets awards + records.
 
 const DB_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const DB_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -23,6 +25,7 @@ const GAMES = ['geo', 'ntt', 'hh'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PID_RE = /^[a-z0-9]{16}$/;
 const { placePoints, applyDelta, weekScore, weekKey, iso, MIN_PLAYERS } = require('../lib/ranks.js');
+const { BEST_IDS, LOWER_BETTER, gameStats, awardCounts, isBetter, pickTop, topChanges } = require('../lib/hof.js');
 
 async function redis(commands) {
   const r = await fetch(DB_URL + '/pipeline', {
@@ -64,7 +67,7 @@ async function awardGame(room, data) {
   for (const [sid, tot] of Object.entries(tots)) {
     const p = data.players[sid];
     if (!p || !PID_RE.test(p.pid || '')) continue;
-    if (!best[p.pid] || tot > best[p.pid].tot) best[p.pid] = { pid: p.pid, tot, name: p.name };
+    if (!best[p.pid] || tot > best[p.pid].tot) best[p.pid] = { pid: p.pid, tot, name: p.name, sid };
   }
   const list = Object.values(best), n = list.length;
   if (n < MIN_PLAYERS) { room.ranked = { skip: 'players', n }; return true; }
@@ -78,7 +81,28 @@ async function awardGame(room, data) {
     return true;
   }
   const pids = list.map(p => p.pid);
-  const [ptsArr, starsArr] = await redis([['ZMSCORE', 'gc:rk:pts', ...pids], ['HMGET', 'gc:rk:stars', ...pids]]);
+  // Hall of Fame: per-device guesses from the best tab only, then this game's awards and personal bests
+  const stats = gameStats(list.map(p => ({ pid: p.pid, name: p.name,
+    g: Array.from({ length: ROUNDS }, (_, r) => data.guesses[r + ':' + p.sid] || null) })), room.rounds);
+  const reads = [['ZMSCORE', 'gc:rk:pts', ...pids], ['HMGET', 'gc:rk:stars', ...pids]];
+  BEST_IDS.forEach(id => reads.push(['ZMSCORE', 'gc:rk:hof:' + id, ...pids], [LOWER_BETTER.includes(id) ? 'ZRANGE' : 'ZREVRANGE', 'gc:rk:hof:' + id, 0, 9, 'WITHSCORES']));
+  const got = await redis(reads);
+  const [ptsArr, starsArr] = got;
+  const stored = {}, oldTop = {}, topList = {};
+  BEST_IDS.forEach((id, i) => {
+    stored[id] = got[2 + i * 2] || [];
+    const flat = got[3 + i * 2] || [], t = [];
+    for (let j = 0; j + 1 < flat.length; j += 2) t.push({ pid: flat[j], v: +flat[j + 1] });
+    topList[id] = t;
+  });
+  const needDetail = BEST_IDS.filter(id => topList[id].length);
+  const dets = needDetail.length ? await redis(needDetail.map(id => ['HMGET', 'gc:rk:hofd:' + id, ...topList[id].map(e => e.pid)])) : [];
+  needDetail.forEach((id, i) => {
+    const entries = [];
+    topList[id].forEach((e, j) => { try { const d = JSON.parse(dets[i][j]); if (d && typeof d.at === 'number') entries.push({ pid: e.pid, v: e.v, at: d.at }); } catch (x) {} });
+    const top = pickTop(id, entries);
+    oldTop[id] = top.length ? { v: top[0].v, pids: top.map(e => e.pid) } : null;
+  });
   const placed = placePoints(list.map(p => ({ pid: p.pid, tot: p.tot })));
   const today = iso(new Date()), WK = 'gc:rk:w:' + weekKey(today), MO = 'gc:rk:m:' + today.slice(0, 7);
   const res = {}, cmds = [], winners = [];
@@ -93,7 +117,26 @@ async function awardGame(room, data) {
   }
   const sids = {};
   for (const [sid, p] of Object.entries(data.players)) if (p.pid && res[p.pid]) sids[sid] = p.pid;
-  const ranked = { n, res, sids };
+  // Hall of Fame writes: only strictly better personal bests are saved; every device counts once per game
+  const at = Date.now(), records = [];
+  const nameOf = pid => best[pid].name;
+  BEST_IDS.forEach(id => {
+    const gb = stats.bests[id] || {};
+    const ch = topChanges(id, oldTop[id], gb);
+    if (ch) { const row = { id, names: ch.pids.map(nameOf), v: ch.v }; if (gb[ch.pids[0]].where) row.where = gb[ch.pids[0]].where; records.push(row); }
+    Object.keys(gb).forEach(pid => {
+      const old = stored[id][pids.indexOf(pid)];
+      if (old != null && !isBetter(id, gb[pid].v, +old)) return;
+      const d = { v: gb[pid].v, at, name: nameOf(pid) }; if (gb[pid].where) d.where = gb[pid].where;
+      cmds.push(['ZADD', 'gc:rk:hof:' + id, gb[pid].v, pid], ['HSET', 'gc:rk:hofd:' + id, pid, JSON.stringify(d)]);
+    });
+  });
+  pids.forEach(pid => cmds.push(['ZINCRBY', 'gc:rk:games', 1, pid]));
+  const counts = awardCounts(stats.awards);
+  Object.keys(counts).forEach(pid => cmds.push(['ZINCRBY', 'gc:rk:awards', counts[pid], pid]));
+  const awards = stats.awards.map(a => ({ icon: a.icon, title: a.title, detail: a.detail, counts: a.counts,
+    names: a.perfect ? a.pids.map(pid => nameOf(pid) + ' ×' + a.perfect[pid]) : a.pids.map(nameOf) }));
+  const ranked = { n, res, sids, awards, records };
   cmds.push(['SET', 'gc:rk:crown', JSON.stringify({ pids: winners, names: winners.map(w => best[w].name), at: Date.now() })],
     ['EXPIRE', WK, 70 * 86400], ['EXPIRE', MO, 400 * 86400], ['SET', LK, JSON.stringify(ranked), 'EX', TTL]);
   await redis(cmds);

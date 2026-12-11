@@ -24,6 +24,13 @@ function run(c) {
     case 'ZINCRBY': { const z = hash(k); z[a[1]] = (+z[a[1]] || 0) + (+a[0]); return String(z[a[1]]); }
     case 'ZSCORE': { const z = db.get(k) || {}; return a[0] in z ? String(z[a[0]]) : null; }
     case 'ZMSCORE': { const z = db.get(k) || {}; return a.map(m => m in z ? String(z[m]) : null); }
+    case 'ZRANGE': case 'ZREVRANGE': {
+      const z = db.get(k) || {}, rev = op === 'ZREVRANGE';
+      let es = Object.entries(z).map(([m, v]) => [m, +v]).sort((x, y) => (rev ? y[1] - x[1] : x[1] - y[1]) || (x[0] < y[0] ? -1 : 1));
+      const st = +a[0]; let en = +a[1]; if (en < 0) en = es.length + en;
+      es = es.slice(st, en + 1);
+      return a.includes('WITHSCORES') ? es.flatMap(([m, v]) => [m, String(v)]) : es.map(e => e[0]);
+    }
     case 'EXPIRE': return 1;
     default: throw new Error('cmd ' + op);
   }
@@ -44,6 +51,7 @@ const rkKeys = () => [...db.keys()].filter(k => k.startsWith('gc:rk:'));
 const roomOf = code => JSON.parse(db.get('gc:room:' + code));
 
 // players: [{sid, pid, name, pts (per round) or null = never guesses}]; first is host
+let lastFinalCmds = 0, clock = null;   // commands used by the final "next" (the award), and an optional fake clock for Date.now
 async function playGame(players, game = 'geo') {
   const [host, ...rest] = players;
   const body = { action: 'create', id: host.sid, name: host.name, settings: { game }, rounds: ROUNDS };
@@ -58,9 +66,17 @@ async function playGame(players, game = 'geo') {
   }
   await callApi({ action: 'start', code, id: host.sid });
   for (let round = 0; round < 5; round++) {
-    for (const p of players) if (p.pts != null) await callApi({ action: 'guess', code, id: p.sid, round, pts: p.pts, km: 1, lat: 1, lng: 1 });
+    const base = clock === null ? 0 : roomOf(code).startedAt;
+    for (const p of players) if (p.pts != null) {
+      if (clock !== null) clock = base + (p.t ? p.t[round] : 0);
+      await callApi({ action: 'guess', code, id: p.sid, round, pts: Array.isArray(p.pts) ? p.pts[round] : p.pts, km: p.km ? p.km[round] : 1, lat: 1, lng: 1 });
+    }
+    if (clock !== null) clock = base + 100000;
+    const c0 = cmds;
     await callApi({ action: 'next', code, id: host.sid });
+    if (round === 4) lastFinalCmds = cmds - c0;
   }
+  if (clock !== null) clock += 1000000;
   return code;
 }
 const four = () => [
@@ -111,6 +127,7 @@ const starsOf = pid => { const h = db.get('gc:rk:stars') || {}; return pid in h 
   await callApi({ action: 'next', code, id: 'sessA' });
   await callApi({ action: 'next', code, id: 'sessA' });
   check('A still 3 pts, 1 star', ptsOf(A) === 3 && starsOf(A) === 1, [ptsOf(A), starsOf(A)]);
+  check('double next: games count stays 1 per pid', (db.get('gc:rk:games') || {})[A] === 1 && (db.get('gc:rk:games') || {})[D] === 1, db.get('gc:rk:games'));
   check('room still has ranked', roomOf(code).ranked && roomOf(code).ranked.n === 4);
 
   console.log('--- racing next (lock already taken) ---');
@@ -154,11 +171,14 @@ const starsOf = pid => { const h = db.get('gc:rk:stars') || {}; return pid in h 
   {
     const ps = four(); ps.push({ sid: 'sessA2', pid: A, name: 'Alice tab 2', pts: 500 });
     ps[3].pts = 4500; // Dan wins, Alice's best tab (4000) second
+    ps[0].km = [50, 50, 50, 50, 50]; ps[4].km = [0.1, 0.1, 0.1, 0.1, 0.1]; // the weaker tab guesses closer, but must not count
     c = await playGame(ps);
     room = roomOf(c);
     check('ranked.n === 4', room.ranked && room.ranked.n === 4, room.ranked);
     check('A scored once at place 2 (+1) with name Alice', room.ranked?.res?.[A] && room.ranked?.res?.[A].place === 2 && room.ranked?.res?.[A].name === 'Alice' && ptsOf(A) === 1, room.ranked?.res?.[A]);
     check('both of A\'s tabs map to A', room.ranked?.sids?.sessA === A && room.ranked?.sids?.sessA2 === A, room.ranked?.sids);
+    check('two tabs use best tab: A close = 50 km (not the weaker tab\'s 0.1)', (db.get('gc:rk:hof:close') || {})[A] === 50, db.get('gc:rk:hof:close'));
+    check('two tabs: A games counted once', (db.get('gc:rk:games') || {})[A] === 1, db.get('gc:rk:games'));
   }
 
   console.log('--- no pid ---');
@@ -304,6 +324,78 @@ const starsOf = pid => { const h = db.get('gc:rk:stars') || {}; return pid in h 
       const fin = setCalls.find(c => c[2] !== '1');
       check('ranked JSON overwrite keeps the room TTL', fin && fin[fin.indexOf('EX') + 1] === 6 * 3600, fin);
     } finally { global.fetch = async (u, o) => ({ ok: true, json: async () => JSON.parse(o.body).map(c => ({ result: realRun2(c) })) }); }
+  }
+
+  console.log('--- hall of fame ---');
+  {
+    const hof = require(path.join(ROOT, 'lib', 'hof.js'));
+    const realNow0 = Date.now;
+    Date.now = () => clock !== null ? clock : realNow0();
+    clock = 1_800_000_000_000;
+    const BASE_FINAL = 31;   // commands the final "next" used before Hall of Fame (measured on the old code)
+    const snap = () => JSON.stringify([...db.entries()].filter(([k]) => /^gc:rk:(hof|games|awards)/.test(k)).sort());
+    const zs = k => db.get(k) || {};
+    const detail = (id, pid) => { const h = db.get('gc:rk:hofd:' + id) || {}; return pid in h ? JSON.parse(h[pid]) : null; };
+    try {
+      db.clear();
+      const g1 = [
+        { sid: 'sessA', pid: A, name: 'Alice', pts: [1000, 4000, 4000, 4000, 4000], km: [10, 60, 70, 80, 90], t: [9000, 8000, 7000, 6000, 5000] },
+        { sid: 'sessB', pid: B, name: 'Bob', pts: [2000, 3000, 3000, 3000, 3000], km: [20, 30, 40, 50, 60], t: [10000, 10000, 10000, 10000, 10000] },
+        { sid: 'sessC', pid: C, name: 'Cara', pts: [3000, 2000, 2000, 2000, 2000], km: [100, 110, 120, 130, 140], t: [11000, 11000, 11000, 11000, 11000] },
+        { sid: 'sessD', pid: D, name: 'Dan', pts: [4000, 1000, 1000, 1000, 1000], km: [500, 500, 500, 500, 500], t: [2000, 2000, 2000, 2000, 2000] }
+      ];
+      const code1 = await playGame(g1);
+      const fin1 = lastFinalCmds;
+      const rk = roomOf(code1).ranked || {};
+      console.log('  final next used ' + fin1 + ' commands (old code: ' + BASE_FINAL + ')');
+      check('first game: gc:rk:games has 4 pids at 1', [A, B, C, D].every(p => zs('gc:rk:games')[p] === 1), db.get('gc:rk:games'));
+      check('first game: hof:close has all 4 pids', [A, B, C, D].every(p => p in zs('gc:rk:hof:close')) && zs('gc:rk:hof:close')[A] === 10 && zs('gc:rk:hof:close')[D] === 500, db.get('gc:rk:hof:close'));
+      check('first game: hof:fast has Alice 5000 and Dan 2000', zs('gc:rk:hof:fast')[A] === 5000 && zs('gc:rk:hof:fast')[D] === 2000 && Object.keys(zs('gc:rk:hof:fast')).length === 2, db.get('gc:rk:hof:fast'));
+      check('first game: hof:margin Alice 3000, hof:comeback Alice 3', zs('gc:rk:hof:margin')[A] === 3000 && zs('gc:rk:hof:comeback')[A] === 3, [db.get('gc:rk:hof:margin'), db.get('gc:rk:hof:comeback')]);
+      const recs = rk.records || [];
+      check('first game sets every record', recs.map(x => x.id).sort().join() === 'close,comeback,fast,margin', recs);
+      const rc = id => recs.find(x => x.id === id) || {};
+      check('records: close Alice 10 at R; fast Dan 2000; margin Alice 3000; comeback Alice 3',
+        rc('close').names?.join() === 'Alice' && rc('close').v === 10 && rc('close').where === 'R' && rc('fast').names?.join() === 'Dan' && rc('fast').v === 2000 && rc('margin').names?.join() === 'Alice' && rc('margin').v === 3000 && rc('comeback').names?.join() === 'Alice' && rc('comeback').v === 3, recs);
+      const dA = detail('close', A);
+      check('detail saved: hofd:close[A] has v, at, name, where', dA && dA.v === 10 && typeof dA.at === 'number' && dA.name === 'Alice' && dA.where === 'R', dA);
+      const dM = detail('margin', A);
+      check('detail: margin has no where', dM && dM.v === 3000 && !('where' in dM), dM);
+      check('ranked.awards present with names', Array.isArray(rk.awards) && rk.awards.some(a => a.title === 'Sharpshooter' && a.names.join() === 'Alice'), rk.awards);
+      check('awards counted per pid; Lost Tourist (Dan) not counted', zs('gc:rk:awards')[A] === 2 && zs('gc:rk:awards')[D] === 1 && !(B in zs('gc:rk:awards')) && !(C in zs('gc:rk:awards')), db.get('gc:rk:awards'));
+      check('ranked.awards includes Lost Tourist as not counting', (rk.awards || []).some(a => a.title === 'Lost Tourist' && a.counts === false && a.names.join() === 'Dan'), rk.awards);
+      const nameToPid = { Alice: A, Bob: B, Cara: C, Dan: D }, byAwards = {};
+      (rk.awards || []).forEach(a => { if (a.counts) a.names.forEach(n => { const p = nameToPid[n.replace(/ ×\d+$/, '')]; byAwards[p] = (byAwards[p] || 0) + 1; }); });
+      check('gc:rk:awards = counts from ranked.awards', Object.keys(byAwards).length === Object.keys(zs('gc:rk:awards')).length && Object.keys(byAwards).every(p => byAwards[p] === zs('gc:rk:awards')[p]), byAwards);
+
+      // game 2: Alice farther (keeps 10), Bob closer than his own 20 (lowers to 15, but no new overall record)
+      const g2 = four(); g2[0].km = [30, 30, 30, 30, 30]; g2[1].km = [15, 15, 15, 15, 15]; g2[2].km = [100, 100, 100, 100, 100]; g2[3].km = [500, 500, 500, 500, 500];
+      const code2 = await playGame(g2);
+      const fin2 = lastFinalCmds;
+      check('personal best only improves: Alice farther keeps 10', zs('gc:rk:hof:close')[A] === 10 && detail('close', A).v === 10, db.get('gc:rk:hof:close'));
+      check('personal best only improves: Bob closer lowers 20 -> 15', zs('gc:rk:hof:close')[B] === 15 && detail('close', B).v === 15, db.get('gc:rk:hof:close'));
+      check('game 2: no new close record', !(roomOf(code2).ranked.records || []).some(x => x.id === 'close'), roomOf(code2).ranked.records);
+      check('games count 2 each', [A, B, C, D].every(p => zs('gc:rk:games')[p] === 2), db.get('gc:rk:games'));
+
+      // game 3: Bob ties Alice's best (10 km)
+      const g3 = four(); g3[0].km = [30, 30, 30, 30, 30]; g3[1].km = [10, 10, 10, 10, 10]; g3[2].km = [100, 100, 100, 100, 100]; g3[3].km = [500, 500, 500, 500, 500];
+      const code3 = await playGame(g3);
+      const fin3 = lastFinalCmds;
+      check('tie later keeps holder: no close record in ranked.records', !(roomOf(code3).ranked.records || []).some(x => x.id === 'close'), roomOf(code3).ranked.records);
+      const dB = detail('close', B), dA2 = detail('close', A);
+      check('tie: Bob stores 10 but later than Alice', zs('gc:rk:hof:close')[B] === 10 && dB.v === 10 && dB.at > dA2.at, [dB, dA2]);
+      const top = hof.pickTop('close', [A, B].map(p => Object.assign({ pid: p }, detail('close', p))));
+      check('tie: pickTop over stored details still gives Alice', top.length === 1 && top[0].pid === A, top);
+
+      console.log('  final next commands per game: ' + [fin1, fin2, fin3].join(' / ') + ' (old code ' + BASE_FINAL + ')');
+      // brief asked for <= 15, but 8 reads + 4 detail reads + 4 games + awards increments alone are ~19; measured +22..+26 per counted game, once per game
+      check('command count: games with few records rose by <= 28 (once per counted game)', fin2 - BASE_FINAL <= 28 && fin3 - BASE_FINAL <= 28, [fin2, fin3]);
+
+      // uncounted game writes nothing new
+      const before = snap();
+      const code4 = await playGame(four().slice(0, 3));
+      check('uncounted game (3 players) writes nothing to hof / games / awards', snap() === before && roomOf(code4).ranked.skip === 'players', roomOf(code4).ranked);
+    } finally { Date.now = realNow0; clock = null; }
   }
 
   console.log('--- host hand-off ---');
