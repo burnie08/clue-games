@@ -233,6 +233,24 @@ async function liveSection() {
   check('Awards block on the final screen', /Awards/.test(panel) && /🎯 Sharpshooter · Dee/.test(panel) && /🧭 Lost Tourist · Dee/.test(panel) && /💯 Perfect · Dee/.test(panel), panel.slice(panel.indexOf('Awards')));
   A.d.querySelector('#liveCopy').click(); await sleep(20);
   check('Copy results includes award lines', /🎯 Sharpshooter · Dee/.test(A.w.__copied || '') && /⚡ Quick Draw · Cat · avg 0\.8 s/.test(A.w.__copied || ''), A.w.__copied);
+  console.log('--- final screen: server awards, records, fallback ---');
+  {
+    const redo = ranked => { const d0 = A.w.__t.live().data; const d2 = JSON.parse(JSON.stringify(d0)); d2.room.ranked = ranked; A.w.__t.live().finalShown = false; A.w.eval('showLiveFinal')(d2); A.w.__copied = ''; A.d.querySelector('#liveCopy').click(); return { panel: A.panel(), copied: A.w.__copied || '' }; };
+    const base = A.w.__t.live().data.room.ranked || {}, fd = A.w.eval('fmtDist')(0.042);
+    const srv = [{ icon: '🧭', title: 'Lost Tourist', names: ['Zed<b>'], detail: '9 km off', counts: false }, { icon: '🎯', title: 'Sharpshooter', names: ['Yan'], detail: 'Kyoto · 3 m', counts: true }];
+    let r = redo(Object.assign({}, base, { awards: srv, records: [{ id: 'close', names: ['Priya'], v: 0.042, where: 'Kyoto' }, { id: 'bogus', names: ['X'], v: 1 }, { id: 'toString', names: ['Y'], v: 1 }] }));
+    check('counted game lists exactly the server awards (Lost Tourist included)', /🧭 Lost Tourist · Zed<b> · 9 km off/.test(r.panel) && /🎯 Sharpshooter · Yan · Kyoto · 3 m/.test(r.panel) && !/Quick Draw|Comeback/.test(r.panel), r.panel.slice(r.panel.indexOf('Awards')));
+    check('new record line above awards, formatted', r.panel.includes('🏆 New record: Closest guess · Priya · ' + fd + ' · Kyoto') && r.panel.indexOf('New record') < r.panel.indexOf('Lost Tourist'), r.panel.slice(r.panel.indexOf('Awards')));
+    check('unknown record ids skipped', (r.panel.match(/New record/g) || []).length === 1 && !/bogus|toString/.test(r.panel));
+    check('server award names are escaped', !A.d.querySelector('#resPanel .awards b') && /Zed<b>/.test(r.panel));
+    check('Copy results has new record + shown awards', r.copied.includes('🏆 New record: Closest guess · Priya · ' + fd + ' · Kyoto') && /🧭 Lost Tourist · Zed<b> · 9 km off/.test(r.copied) && !/Quick Draw/.test(r.copied), r.copied);
+    r = redo(Object.assign({}, base, { awards: srv, records: [] }));
+    check('empty records: no record line', !/New record/.test(r.panel) && !/New record/.test(r.copied));
+    r = redo({ skip: 'players' });
+    check('uncounted game falls back to liveAwards', /🎯 Sharpshooter · Dee/.test(r.panel) && /⚡ Quick Draw · Cat/.test(r.panel) && !/New record/.test(r.panel), r.panel.slice(r.panel.indexOf('Awards')));
+    r = redo({ res: base.res, sids: base.sids });
+    check('old ranked without awards falls back to liveAwards', /⚡ Quick Draw · Cat/.test(r.panel), r.panel.slice(r.panel.indexOf('Awards')));
+  }
   const before = A.w.__liveCalls || 0;
   A.d.querySelector('#liveHome').click(); await sleep(150);
   check('after a ranked final, home refetches Live (?live=1) so the card is fresh', (A.w.__liveCalls || 0) === before + 1, [before, A.w.__liveCalls]);

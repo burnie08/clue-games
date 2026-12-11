@@ -1752,16 +1752,19 @@ function showLiveFinal(d) {
   } else if (rk && rk.skip === 'players') rankHtml = '<p class="help">Needs 4+ players to count toward ranks.</p>';
   const top = st.length ? st[0].tot : 0, wn = st.filter(x => x.tot === top).map(x => esc(x.name));
   const winnersText = !wn.length ? 'wins' : wn.length === 1 ? wn[0] + ' wins' : wn.slice(0, -1).join(', ') + ' and ' + wn[wn.length - 1] + ' win';
-  const awards = liveAwards(d), awardLine = a => `${a.icon} ${a.title} · ${a.names.join(', ')} · ${a.detail}`;
+  // counted games bring the server's awards (and any new Hall of Fame records); uncounted or old rooms use the page's own
+  const awards = rk && Array.isArray(rk.awards) ? rk.awards : liveAwards(d), awardLine = a => `${a.icon} ${a.title} · ${a.names.join(', ')} · ${a.detail}`;
+  const records = rk && Array.isArray(rk.records) ? rk.records.filter(x => x && HOF_IDS.includes(x.id)) : [];
+  const recLine = x => `🏆 New record: ${HOF_INFO[x.id].title} · ${(x.names || []).join(', ')} · ${HOF_INFO[x.id].fmt(x.v)}${x.where ? ' · ' + x.where : ''}`;
   $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:1px">Final results · Room ${esc(d.room.code)}</div>
     <h2>🏆 ${winnersText}!</h2>${rankHtml}
     <div class="rounds">${st.map((x, i) => `<div${x.me ? ' class="me"' : ''}><span>${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.'} <span style="color:${x.color}">●</span> ${esc(x.name)}${x.me ? ' (you)' : ''}${rankCell(x.id)}
       <span style="color:var(--muted);font-size:14px;font-weight:400"> ${x.per.map(v => (v / 1000).toFixed(1) + 'k').join(' · ')}</span></span><b>${x.tot.toLocaleString()}</b></div>`).join('')}</div>
-    ${awards.length ? `<div class="sub">Awards</div><div class="awards" style="font-size:14px;line-height:1.7">${awards.map(a => `<div>${esc(awardLine(a))}</div>`).join('')}</div>` : ''}
+    ${awards.length || records.length ? `<div class="sub">Awards</div><div class="awards" style="font-size:14px;line-height:1.7">${records.map(x => `<div>${esc(recLine(x))}</div>`).join('')}${awards.map(a => `<div>${esc(awardLine(a))}</div>`).join('')}</div>` : ''}
     <div class="btns"><button class="primary" id="liveCopy">Copy results</button><button id="liveHome">⌂ Back to home</button></div>`;
   $('#resPanel').classList.add('on', 'big');
   $('#liveCopy').onclick = () => copy(`Geo Clue live room ${d.room.code}\n` + st.map((x, i) => `${i + 1}. ${x.name} — ${x.tot.toLocaleString()}`).join('\n')
-    + (awards.length ? '\n\n' + awards.map(awardLine).join('\n') : ''));
+    + (records.length || awards.length ? '\n\n' + records.map(recLine).concat(awards.map(awardLine)).join('\n') : ''));
   $('#liveHome').onclick = showHome;
 }
 function renderLobby(d) {
