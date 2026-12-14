@@ -21,6 +21,11 @@ const MAX_CHAT = 200;
 const HOST_SEEN_EVERY = 10000, HOST_GONE = 30000;   // host check-in write interval, and silence after which an active player may take over
 const HOST_AWAY_GONE = 5 * 60000;   // longer wait when the host's last check-in said their page was hidden (switched tab, locked phone)
 const LOCK_PLACEHOLDER_TTL = 30;
+// Party rooms: one fixed code, made by the first person to open it (the owner). The host only watches and runs the
+// screen (never counted as a player), late players may join mid-game, the room lasts longer, and it never counts for ranks.
+// The owner's device (pid) takes host back whenever it polls. Host can reset the room to the lobby to play again.
+const PARTY = { XMAS: { ttl: 72 * 3600, max: 50, rounds: 8 } };
+const ttlOf = code => (PARTY[code] ? PARTY[code].ttl : TTL);
 const GAMES = ['geo', 'ntt', 'hh'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PID_RE = /^[a-z0-9]{16}$/;
@@ -47,7 +52,7 @@ async function load(code) {
   return { hostSeen: parseInt(seen, 10) || 0, hostAway: /a$/.test(seen || ''), hostAsk, room: room ? JSON.parse(room) : null, players: hashToObj(players), guesses: hashToObj(guesses),
     chat: Object.values(hashToObj(chat)).sort((a, b) => a.ts - b.ts) };
 }
-const saveRoom = room => redis([['SET', 'gc:room:' + room.code, JSON.stringify(room), 'EX', TTL]]);
+const saveRoom = room => redis([['SET', 'gc:room:' + room.code, JSON.stringify(room), 'EX', ttlOf(room.code)]]);
 // player JSON for the players hash: the device id (pid) is kept only when it looks right
 const playerJson = (name, pid) => JSON.stringify(PID_RE.test(pid || '') ? { name, pid } : { name });
 
@@ -57,6 +62,7 @@ const playerJson = (name, pid) => JSON.stringify(PID_RE.test(pid || '') ? { name
 // so the room can still be saved as final. Returns false only while another request is mid-award (caller must not save).
 async function awardGame(room, data) {
   if ((room.settings.game || 'geo') !== 'geo') return true;
+  if (room.settings.party) { room.ranked = { skip: 'party', n: 0 }; return true; }
   // one entry per device (pid) that made at least one guess; two tabs on one device keep the better total
   const tots = {};
   for (const [field, g] of Object.entries(data.guesses)) {
@@ -159,17 +165,27 @@ module.exports = async (req, res) => {
     const code = String(body.code || q.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
     const id = clean(body.id, 40);
     const K = 'gc:room:' + code;
+    const TTL = ttlOf(code), party = PARTY[code] || null;   // party rooms keep longer (shadows the 6 h default below)
     const fail = (status, msg) => res.status(status).json({ error: msg });
 
     if (action === 'create') {
-      const s = body.settings || {}, rounds = Array.isArray(body.rounds) ? body.rounds.slice(0, ROUNDS) : [];
-      if (!id || rounds.length !== ROUNDS) return fail(400, 'Bad request');
+      const want = body.party && party ? party.rounds : ROUNDS;
+      const s = body.settings || {}, rounds = Array.isArray(body.rounds) ? body.rounds.slice(0, want) : [];
+      if (!id || rounds.length !== want) return fail(400, 'Bad request');
       const room = {
         hostId: id, state: 'lobby', round: 0, startedAt: 0, forceEnd: -1, createdAt: Date.now(),
         settings: { pack: clean(s.pack, 20) || 'world', move: clean(s.move, 10) || 'move', timer: Math.max(0, Math.min(600, +s.timer || 0)),
-          game: GAMES.includes(s.game) ? s.game : 'geo', hard: s.hard === true },
+          game: GAMES.includes(s.game) ? s.game : 'geo', hard: s.hard === true, ...(body.party && party ? { party: true } : {}) },
         rounds: rounds.map(r => ({ pano: clean(r.pano, 200), heading: +r.heading || 0, lat: +r.lat, lng: +r.lng, desc: clean(r.desc, 200), region: clean(r.region, 60), ans: clean(r.ans, 40) }))
       };
+      if (body.party && party) {
+        // the party room has a fixed code: whoever makes it first owns it; if it already exists, just say so (the page joins)
+        room.code = code; room.ownerPid = PID_RE.test(body.pid || '') ? body.pid : '';
+        const [ok] = await redis([['SET', K, JSON.stringify(room), 'NX', 'EX', TTL]]);
+        if (ok !== 'OK') return res.status(200).json({ code, exists: true });
+        await redis([['HSET', K + ':p', id, playerJson(clean(body.name, 24) || 'Host', body.pid)], ['EXPIRE', K + ':p', TTL], ['SET', K + ':h', String(Date.now()), 'EX', TTL]]);
+        return res.status(200).json({ code });
+      }
       for (let tries = 0; tries < 8; tries++) {
         room.code = Array.from({ length: 4 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
         const RK = 'gc:room:' + room.code;
@@ -188,6 +204,11 @@ module.exports = async (req, res) => {
     if (!room) return fail(404, 'Room not found. It may have expired.');
 
     if (action === 'get') {
+      // party room: the owner's device always takes host back (they run the big screen)
+      if (party && room.settings.party && room.ownerPid && id && id !== room.hostId && data.players[id] &&
+          data.players[id].pid === room.ownerPid && PID_RE.test(body.pid || '') && body.pid === room.ownerPid) {
+        room.hostId = id; await redis([['SET', K + ':h', String(Date.now()), 'EX', TTL]]); await saveRoom(room);
+      }
       // host check-in / hand-off: the host's polls stamp hostSeen (at most every 10 s); if the host goes quiet for 30 s
       // (5 min if their page was hidden at the last check-in, so looking away doesn't cost them host),
       // a joined player who is still active (lobby: any; play: guessed this or last round) becomes the host
@@ -214,8 +235,9 @@ module.exports = async (req, res) => {
       const game = room.settings.game || 'geo';
       if (body.game != null && body.game !== game) return res.status(200).json({ ok: false, game });
       if (!data.players[id]) {
-        if (room.state !== 'lobby') return fail(409, 'That game has already started.');
-        if (Object.keys(data.players).length >= MAX_PLAYERS) return fail(409, `Room is full (max ${MAX_PLAYERS}).`);
+        const max = room.settings.party && party ? party.max : MAX_PLAYERS;
+        if (room.state !== 'lobby' && !(room.settings.party && room.state === 'play')) return fail(409, 'That game has already started.');
+        if (Object.keys(data.players).length >= max) return fail(409, `Room is full (max ${max}).`);
       }
       await redis([['HSET', K + ':p', id, playerJson(clean(body.name, 24) || 'Player', body.pid)], ['EXPIRE', K + ':p', TTL]]);
       return res.status(200).json({ ok: true, game });
@@ -225,6 +247,7 @@ module.exports = async (req, res) => {
       const round = +body.round;
       if (room.state !== 'play' || room.round !== round) return fail(409, 'Round is over');
       if (!data.players[id]) return fail(403, 'Not in this room');
+      if (room.settings.party && id === room.hostId) return fail(409, 'The host is watching this game');
       const g = { pts: Math.max(0, Math.min(5000, Math.round(+body.pts || 0))), km: body.km == null || !isFinite(+body.km) ? null : Math.max(0, +body.km),
         lat: body.lat == null ? null : +body.lat, lng: body.lng == null ? null : +body.lng,
         pick: body.pick == null ? null : clean(body.pick, 40), t: Math.max(0, Date.now() - (room.startedAt || 0)) };
@@ -271,13 +294,18 @@ module.exports = async (req, res) => {
       Object.assign(room, { state: 'play', round: 0, startedAt: Date.now() });
     } else if (action === 'next') {
       if (room.state === 'final') return res.status(200).json({ ok: true });
-      if (room.round >= ROUNDS - 1) {
+      if (room.round >= (room.rounds || []).length - 1) {
         room.state = 'final';
         let first = true;
         // a database hiccup while awarding must not leave the room stuck before the final screen
         try { first = await awardGame(room, data); } catch (e) { room.ranked = { skip: 'error', n: 0 }; }
         if (!first) return res.status(200).json({ ok: true });   // another request is handing out the points right now
       } else Object.assign(room, { round: room.round + 1, startedAt: Date.now() });
+    } else if (action === 'reset') {
+      // party rooms only: back to the lobby with the same places, scores wiped (to test first, or play again)
+      if (!room.settings.party) return fail(400, 'Not available in this room');
+      Object.assign(room, { state: 'lobby', round: 0, startedAt: 0, forceEnd: -1 }); delete room.ranked;
+      await redis([['DEL', K + ':g', K + ':r']]);
     } else if (action === 'endround') {
       room.forceEnd = room.round;
     } else if (action === 'sethost') {

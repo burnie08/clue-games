@@ -181,6 +181,20 @@ nav button.on{background:var(--accent);color:#1a1300}
 @media (max-width:340px){.hofGrid{grid-template-columns:1fr}}
 .rcode{font-size:60px;font-weight:800;letter-spacing:12px;color:var(--accent);line-height:1.1}
 #hCode{text-transform:uppercase;letter-spacing:3px}
+/* Christmas party room (XMAS): falling snow, red + green trim */
+#snow{position:fixed;inset:0;z-index:60;pointer-events:none;display:none;opacity:.75;
+  background-image:radial-gradient(2px 2px at 20px 30px,#fff,transparent),radial-gradient(3px 3px at 120px 80px,#fff,transparent),radial-gradient(2px 2px at 200px 160px,#fff,transparent),radial-gradient(3px 3px at 60px 220px,#fff,transparent),radial-gradient(2px 2px at 260px 40px,#fff,transparent),
+    radial-gradient(1.5px 1.5px at 90px 140px,#fff,transparent),radial-gradient(2.5px 2.5px at 170px 250px,#fff,transparent);
+  background-size:300px 300px;animation:snowFall 14s linear infinite}
+@keyframes snowFall{from{background-position:0 0}to{background-position:60px 300px}}
+body.xmas #snow{display:block}
+body.xmas header{border-bottom:3px solid transparent;border-image:repeating-linear-gradient(90deg,#c8102e 0 18px,#fff 18px 26px,#1e7a3c 26px 44px,#fff 44px 52px) 3}
+body.xmas .logo span,body.xmas .hlogo span{color:#e8434b}
+body.xmas #lobby{background:radial-gradient(circle at 50% 0%,#1f3a2a 0%,#0f1117 60%)}
+body.xmas .rcode{color:#e8434b;text-shadow:0 0 18px #e8434b66}
+body.xmas #clueCard{border-color:#e8434b;box-shadow:0 0 0 4px #1e7a3c55,0 14px 50px #000c}
+body.xmas #clueCard .ct{color:#ff8a8f}
+.xmasInv{border-color:#e8434b!important;background:linear-gradient(135deg,#2a1518,#14261b)!important}
 </style>
 </head>
 <body>
@@ -250,6 +264,7 @@ nav button.on{background:var(--accent);color:#1a1300}
   <div class="hmini"><button id="hHow">How to play</button><button id="hStats">Stats</button><button id="hSet">⚙ Settings</button></div>
   <a class="back" href="index.html">← All games</a>
 </div></section>
+<div id="snow" aria-hidden="true"></div>
 <section id="lobby" class="screen"><div class="hwrap" id="lobbyBody"></div></section>
 
 <script>
@@ -362,8 +377,40 @@ const PACKS = {
   oceania:  { name: 'Australia & NZ', size: 5000, center: { lat: -30, lng: 150 }, zoom: 3, regions: R_OCEANIA },
   wa:       { name: 'Washington Only', size: 700, center: { lat: 47.3, lng: -120.6 }, zoom: 6, regions: R_WA, radius: 15000, shape: WA_SHAPE }
 };
+PACKS.xmas = { name: 'Christmas 🎄', size: 14917, center: { lat: 40, lng: -40 }, zoom: 2, regions: [], hidden: true };   // party room only, not in any menu
 const MOVES = { move: 'Moving', nomove: 'No move', nmpz: 'NMPZ' };
 const ROUNDS = 5;
+
+// ============================================================
+// CHRISTMAS PARTY ROOM (code XMAS) — 8 fixed spots, checked by hand: road photos you can walk around in.
+// After each round a "Christmas fact" card says what the spot is about (in place of the spotting clue).
+// ============================================================
+const PARTY_CODE = 'XMAS';
+const XMAS = [
+  { pano: 'LgH_wV-ZbMgFGTc8vbY9nQ', heading: 287, lat: 66.54323264603384, lng: 25.846077065638003, region: 'Santa Claus Village, Finland', flag: 'fi', art: '🎅❄️',
+    fact: "Santa's official home sits right on the Arctic Circle in Rovaniemi, Lapland. Visitors step over the white Arctic Circle line, post letters at Santa's own post office and meet the big man any day of the year." },
+  { pano: 'uRDmLGRfutYpUF7ZJYajnw', heading: 270, lat: 40.76440440644996, lng: -73.97326725812378, region: 'The Plaza Hotel, New York', flag: 'us-ny', art: '🏨🧳',
+    fact: 'Home Alone 2: Lost in New York (1992). Kevin checks into The Plaza with his dad\'s credit card and runs up a giant room service bill. The hotel\'s owner at the time even pops up in the lobby to give him directions.' },
+  { pano: 'R25Uy6KCOPo21cNxmvmF-A', heading: 90, lat: 28.536575067057374, lng: -81.01738934773374, region: 'Christmas, Florida', flag: 'us-fl', art: '🌴🎄',
+    fact: 'Yes, a real town called Christmas! It is named after Fort Christmas, an army fort started on Christmas Day 1837. Every December people mail cards through the tiny post office just to get a "Christmas, FL" postmark.' },
+  { pano: '7at0tWD-5xrBFpNDrrUFnw', heading: 290, lat: 51.517813, lng: -0.203264, region: 'Love Actually doorway, London', flag: 'gb', art: '💌🪧',
+    fact: "Love Actually (2003). On this little lane in Notting Hill, Mark stands at Juliet's door holding up his famous cue cards while a carol plays on a stereo. The door is number 27." },
+  { pano: 'Gwic-Sw7dVQNMk9qPzXf5Q', heading: 247, lat: 38.11546809578936, lng: -86.90874706684264, region: 'Santa Claus, Indiana', flag: 'us-in', art: '🎁✉️',
+    fact: 'A town that is actually named Santa Claus. Local legend says the name was picked at a Christmas Eve meeting in the 1850s. Volunteers called "elves" answer thousands of letters to Santa sent here every year.' },
+  { pano: 'dIFKReH-WPoQritAI0uVrA', heading: 82, lat: 41.46868134622763, lng: -81.6876214641092, region: 'A Christmas Story house, Cleveland', flag: 'us-oh', art: '🦵💡',
+    fact: "A Christmas Story (1983). This is Ralphie's house, now a museum. The leg lamp still glows in the front window. Ralphie just wanted a Red Ryder BB gun, but everyone said he'd shoot his eye out." },
+  { pano: 'kxB-Ba0M33ofLsQHPHYYMA', heading: 225, lat: 64.75488574367658, lng: -147.34254402064795, region: 'Santa Claus House, North Pole, Alaska', flag: 'us-ak', art: '🦌🍭',
+    fact: 'North Pole, Alaska is a real town near Fairbanks, about 1,700 miles from the actual North Pole. Its streetlights are painted like candy canes, and Santa Claus House next door to a giant Santa statue sells Christmas all year.' },
+  { pano: 'yTG_usCFCZe7P-8_8n67vQ', heading: 52, lat: 34.05494544317844, lng: -118.41364970540819, region: 'Nakatomi Plaza, Los Angeles', flag: 'us-ca', art: '🏢💥',
+    fact: 'Die Hard (1988). This tower played Nakatomi Plaza, where John McClane crashes a Christmas Eve office party and saves the day. Yippee-ki-yay! Is Die Hard a Christmas movie? Argue amongst yourselves.' }
+];
+const XMAS_BY_PANO = Object.fromEntries(XMAS.map(x => [x.pano, x]));
+const isParty = d => !!(d && d.room && d.room.settings && d.room.settings.party);
+// people who play: in a party room the host only watches and runs the screen
+function playerIds(d) { const ids = Object.keys(d.players || {}); return isParty(d) ? ids.filter(id => id !== d.room.hostId) : ids; }
+const watching = d => isParty(d) && d.room.hostId === sessId();
+// rounds in this game (party room has 8, everything else 5)
+const nR = () => (game && game.rounds && game.rounds.length) || ROUNDS;
 
 // ============================================================
 // SPOTTING CLUES — one pops up after each round, for the region
@@ -502,6 +549,16 @@ function clueArt(v) {
 let clueTimer = 0, clueFor = null;
 function hideClue() { clearTimeout(clueTimer); clueFor = null; const c = $('#clueCard'); if (c) c.classList.remove('on'); }
 function showClue(r) {
+  const xf = r && XMAS_BY_PANO[r.pano];
+  if (xf) {   // Christmas party room: what this spot is about
+    if (clueFor === r.pano) return;
+    hideClue(); clueFor = r.pano;
+    $('#clueT').innerHTML = `<img class="cf" src="https://flagcdn.com/w40/${xf.flag}.png" alt="" onerror="this.remove()">🎄 ${esc(xf.region)}`;
+    $('#clueTx').textContent = xf.fact;
+    $('#clueArt').innerHTML = clueArt(['emoji', xf.art]);
+    clueTimer = setTimeout(() => { $('#clueCard').classList.add('on'); Snd.play('clue'); }, 1500);
+    return;
+  }
   const list = r && CLUES[r.region];
   if (!list || !list.length) { hideClue(); return; }
   const key = r.pano || r.region;
@@ -636,6 +693,26 @@ const Snd = (() => {
     });
     return 16 * B;
   }
+  // Christmas party room: the "Jingle Bells" chorus (public domain) in G, slowed down, over jazzy chords,
+  // with sleigh bells and a soft glockenspiel on top. 8 bars, then repeats. Only uses notes data/lofi.js has.
+  const XCHORDS = [[55, 59, 62, 64], [52, 55, 59, 62], [48, 52, 55, 59], [55, 59, 62, 64], [48, 52, 55, 59], [55, 59, 62, 64], [55, 57, 60, 64], [50, 55, 57, 60]];   // G6 Em7 Cmaj7 G6 Cmaj7 G6 Am7/G D7sus4
+  const XBASS = [[43, 38], [40, 47], [36, 43], [43, 38], [36, 43], [43, 38], [45, 40], [38, 45]];
+  const XTUNE = [[[0, 71, 1], [1, 71, 1], [2, 71, 2]], [[0, 71, 1], [1, 71, 1], [2, 71, 2]], [[0, 71, 1], [1, 74, 1], [2, 67, 1.5], [3.5, 69, .5]], [[0, 71, 3.5]],
+    [[0, 72, 1], [1, 72, 1], [2, 72, 1.5], [3.5, 72, .5]], [[0, 72, 1], [1, 71, 1], [2, 71, 1], [3, 71, .5], [3.5, 71, .5]], [[0, 71, 1], [1, 69, 1], [2, 69, 1], [3, 71, 1]], [[0, 69, 2], [2, 74, 2]]];
+  function bell(d, m, t, v) { const f = mt(m); tone(d, f, t, 1.6, { v }); tone(d, f * 2.76, t, 0.5, { v: v * 0.35 }); tone(d, f * 5.4, t, 0.2, { v: v * 0.15 }); }   // glockenspiel-ish
+  function xsection(t, drums) {
+    const X = 0.72;   // a little quicker than the normal loop
+    XCHORDS.forEach((c, i) => {
+      const s = t + i * 4 * X;
+      c.forEach((m, j) => { note('piano', m, s + j * 0.02, 0.26, 2.3 * X); note('piano', m, s + 2.5 * X + j * 0.012, 0.13, 1.2 * X); });
+      note('bass', XBASS[i][0], s, 0.7, 1.8 * X); note('bass', XBASS[i][1], s + 2.5 * X, 0.5, 1.2 * X);
+      XTUNE[i].forEach(([b, m, l]) => { note('guitar', m, s + b * X, 0.42, l * X); bell(drums, m + 12, s + b * X + 0.01, 0.035); });
+      kick(drums, s, 0.4); kick(drums, s + 2.5 * X, 0.28);
+      [1, 3].forEach(b => noise(drums, s + b * X, 0.35, 0.06, 1500, 0.5, 0.03));   // brushed snare
+      for (let h = 0; h < 8; h++) noise(drums, s + h * X / 2 + (h % 2 ? 0.08 : 0), 0.18, h % 2 ? 0.035 : 0.05, 7500, 2.5, 0.004);   // sleigh bells
+    });
+    return 32 * X;
+  }
   function loadNotes() {
     if (loading) return loading;
     loading = new Promise((ok, no) => {
@@ -660,7 +737,7 @@ const Snd = (() => {
     if (bus !== me || !buf) { if (bus === me) bus = null; return; }
     me.gain.setValueAtTime(0, C.currentTime); me.gain.linearRampToValueAtTime(1, C.currentTime + 2);   // fade in
     let t = C.currentTime + 0.15;
-    const loop = () => { if (bus !== me) return; if (t < C.currentTime) t = C.currentTime + 0.1; t += section(t, drums); timer = setTimeout(loop, (t - C.currentTime - 1.5) * 1000); };
+    const loop = () => { if (bus !== me) return; if (t < C.currentTime) t = C.currentTime + 0.1; t += document.body.classList.contains('xmas') ? xsection(t, drums) : section(t, drums); timer = setTimeout(loop, (t - C.currentTime - 1.5) * 1000); };
     loop();
   }
   function stopMusic() {
@@ -854,7 +931,7 @@ function resume() {
 }
 function total() { return game.rounds.reduce((a, r) => a + (r.pts || 0), 0); }
 function hud() {
-  $('#hRound').innerHTML = `Round <b>${Math.min(game.idx + 1, ROUNDS)}</b><small>/${ROUNDS}</small>`;
+  $('#hRound').innerHTML = `Round <b>${Math.min(game.idx + 1, nR())}</b><small>/${nR()}</small>`;
   // live rooms: keep this round's points hidden until the round is revealed for everyone
   const shown = game.mode === 'live' && game.phase !== 'result' ? total() - ((game.rounds[game.idx] || {}).pts || 0) : total();
   $('#hScore').innerHTML = `${shown.toLocaleString()} <small>pts</small>`;
@@ -899,6 +976,7 @@ function startTimer() {
 }
 function makeGuess(timedOut) {
   if (!game || game.phase !== 'play') return;
+  if (game.mode === 'live' && live && live.data && watching(live.data)) return;   // the party host only watches
   clearInterval(timerId); edge(0);
   const r = game.rounds[game.idx];
   if (guessMarker && guessMarker.getMap()) {
@@ -1007,7 +1085,7 @@ function openSettings(first) {
   <p class="help" style="margin:4px 0 0">Saves as soon as you paste it.</p>
   <label>Your name (shown in challenges and live rooms)</label><input id="sName" maxlength="24" value="${esc(settings.name || '')}" autocomplete="off">
   <div class="grid2">
-    <div><label>Unlimited: map</label><select id="sPack">${Object.entries(PACKS).map(([k, p]) => `<option value="${k}" ${k === settings.pack ? 'selected' : ''}>${p.name}</option>`).join('')}</select></div>
+    <div><label>Unlimited: map</label><select id="sPack">${Object.entries(PACKS).filter(([, p]) => !p.hidden).map(([k, p]) => `<option value="${k}" ${k === settings.pack ? 'selected' : ''}>${p.name}</option>`).join('')}</select></div>
     <div><label>Unlimited: movement</label><select id="sMove">${Object.entries(MOVES).map(([k, n]) => `<option value="${k}" ${k === settings.move ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div><label>Unlimited: round timer</label><select id="sTimer">${[0, 30, 60, 120, 180].map(t => `<option value="${t}" ${t === +settings.timer ? 'selected' : ''}>${t ? t + ' seconds' : 'Off'}</option>`).join('')}</select></div>
     <div><label>Music</label><select id="sMusic"><option value="1" ${settings.music ? 'selected' : ''}>On (lo-fi)</option><option value="0" ${settings.music ? '' : 'selected'}>Off</option></select></div>
@@ -1305,10 +1383,10 @@ function renderHome() {
   if (pendingRoom && !$('#hCode').value) $('#hCode').value = pendingRoom;
   $('#hDaily').textContent = label;
   const fill = (id, entries, val) => { $(id).innerHTML = entries.map(([k, n]) => `<option value="${k}" ${String(k) === String(val) ? 'selected' : ''}>${n}</option>`).join(''); };
-  fill('#hPack', Object.entries(PACKS).map(([k, p]) => [k, p.name]), settings.pack);
+  fill('#hPack', Object.entries(PACKS).filter(([, p]) => !p.hidden).map(([k, p]) => [k, p.name]), settings.pack);
   fill('#hMove', Object.entries(MOVES), settings.move);
   fill('#hTimer', [0, 30, 60, 120, 180].map(t => [t, t ? `⏱ ${t}s` : 'No timer']), settings.timer);
-  fill('#lPack', Object.entries(PACKS).map(([k, p]) => [k, p.name]), settings.livePack);
+  fill('#lPack', Object.entries(PACKS).filter(([, p]) => !p.hidden).map(([k, p]) => [k, p.name]), settings.livePack);
   fill('#lMove', Object.entries(MOVES), settings.liveMove);
   fill('#lTimer', LIVE_TIMERS.map(t => [t, '⏱ ' + timerName(t)]), settings.liveTimer);
   $('#hUnl').textContent = unlMatches(LS.get('gc:g:unl', null)) ? 'Continue Unlimited game' : 'Play Unlimited';
@@ -1427,7 +1505,8 @@ function chalBoard() {
 function renderBanner() {
   const b = $('#chalBanner');
   if (pendingRoom) {
-    b.innerHTML = `<div class="today" style="border-color:var(--accent)"><div><b>🎮 You're invited to live room ${esc(pendingRoom)}</b><div class="d">Everyone plays the same rounds at the same time</div></div>
+    b.innerHTML = (pendingRoom === PARTY_CODE ? `<div class="today xmasInv"><div><b>🎄 You're invited to the Christmas Party game!</b><div class="d">8 festive spots · everyone plays at the same time</div></div>`
+      : `<div class="today" style="border-color:var(--accent)"><div><b>🎮 You're invited to live room ${esc(pendingRoom)}</b><div class="d">Everyone plays the same rounds at the same time</div></div>`) + `
       <button class="primary" id="hJoinInv">Join</button></div>`;
     $('#hJoinInv').onclick = needKey(() => joinRoom(pendingRoom));
   } else if (pendingChal) {
@@ -1487,7 +1566,15 @@ function joinRoom(code) {
   if (code.length < 4) { toast('Enter the 4-letter room code'); return; }
   askName(async () => {
     live = { code };
-    let jr; try { jr = await api('join', { game: 'geo' }); } catch (e) { live = null; apiError(e); return; }
+    let jr; try { jr = await api('join', { game: 'geo' }); }
+    catch (e) {
+      if (code !== PARTY_CODE || !/not found/i.test(e.message)) { live = null; apiError(e); return; }
+      // first visit to the party room: make it (you become its host and run the screen)
+      try { await api('create', { party: true, settings: { pack: 'xmas', move: 'move', timer: 120 },
+        rounds: XMAS.map(x => ({ pano: x.pano, heading: x.heading, lat: x.lat, lng: x.lng, desc: x.region, region: x.region })) });
+        jr = await api('join', { game: 'geo' }); }
+      catch (e2) { live = null; apiError(e2); return; }
+    }
     if (otherGame({ settings: { game: jr && jr.game } }, code)) return;
     hideHome();
     if (!(await boot())) return;
@@ -1506,6 +1593,7 @@ function leaveRoom() {
   clearInterval(pollId); clearTimeout(live && live.stopId); pollId = null; live = null;
   $('#chat').hidden = true; $('#chatPanel').hidden = true;
   $('#lobby').classList.remove('on');
+  document.body.classList.remove('xmas');
   try { history.replaceState(null, '', location.pathname); } catch (e) {}
 }
 // ---------- live room chat ----------
@@ -1558,7 +1646,7 @@ document.addEventListener('visibilitychange', () => {
     body: JSON.stringify({ action: 'get', code: live.code, id: sessId(), pid: pid(), name: settings.name, away: true }) }).catch(() => {}); } catch (e) {}
 });
 function roundOver(d) {
-  const room = d.room, r = room.round, ids = Object.keys(d.players);
+  const room = d.room, r = room.round, ids = playerIds(d);
   if (room.forceEnd === r) return true;
   if (ids.length && ids.every(id => d.guesses[r + ':' + id])) return true;
   return !!room.settings.timer && d.now - room.startedAt > room.settings.timer * 1000 + 3000;
@@ -1586,6 +1674,8 @@ async function pollRoom() {
   askResult(d);
   if (isHost() && room.state === 'lobby') { const a = openAsk(d); if (a && live.askSeen !== a.at) { live.askSeen = a.at; toast(`${(d.players[a.from] || {}).name || 'A player'} asked about host`); } }
   if (otherGame(room, room.code)) { clearInterval(pollId); return; }
+  document.body.classList.toggle('xmas', isParty(d));
+  if (isParty(d) && room.state === 'lobby' && game && game.mode === 'live' && game.code === room.code) { game = null; live.finalShown = false; live.slow = false; clearTimeout(live.stopId); clearInterval(pollId); pollId = setInterval(pollRoom, 2000); }   // host reset the room
   drawChat(d);
   if (room.state === 'lobby') return renderLobby(d);
   $('#lobby').classList.remove('on');
@@ -1599,12 +1689,12 @@ async function pollRoom() {
   const r = room.round;
   if (live.round !== r) { live.round = r; live.resultSig = ''; game.idx = r; game.phase = d.guesses[r + ':' + sessId()] ? 'wait' : 'play'; showRound(); }
   if (roundOver(d)) { game.phase = 'result'; showLiveResult(d); }
-  else if (game.phase === 'wait' || d.guesses[r + ':' + sessId()]) { game.phase = 'wait'; showWaiting(d); }
+  else if (game.phase === 'wait' || d.guesses[r + ':' + sessId()] || watching(d)) { game.phase = 'wait'; showWaiting(d); }
   else hudLive(d);
 }
 function hudLive(d) {
   hud();
-  const r = d.room.round, ids = Object.keys(d.players), done = ids.filter(id => d.guesses[r + ':' + id]).length;
+  const r = d.room.round, ids = playerIds(d), done = ids.filter(id => d.guesses[r + ':' + id]).length;
   $('#hMode').innerHTML = `Room <b>${esc(d.room.code)}</b> · ${done}/${ids.length} guessed`;
 }
 async function postLiveGuess(r) {
@@ -1615,20 +1705,23 @@ async function postLiveGuess(r) {
 function showWaiting(d) {
   clearInterval(timerId); hideTimer();
   hudLive(d);
-  const r = d.room.round, ids = Object.keys(d.players), done = ids.filter(id => d.guesses[r + ':' + id]).length;
-  if (guessMarker) guessMarker.setMap(map);
-  $('#guessBtn').disabled = true; $('#guessBtn').textContent = 'Guess locked in ✓';
+  const r = d.room.round, ids = playerIds(d), done = ids.filter(id => d.guesses[r + ':' + id]).length, w = watching(d);
+  if (guessMarker) guessMarker.setMap(w ? null : map);
+  $('#guessBtn').disabled = true; $('#guessBtn').textContent = w ? '📺 You\'re hosting · watching' : 'Guess locked in ✓';
   $('#resPanel').classList.remove('big');
-  $('#resPanel').innerHTML = `<h2 style="font-size:20px">Guess locked in ✓</h2><div class="dist">Waiting for the others… <b>${done}/${ids.length}</b> guessed</div>
+  $('#resPanel').innerHTML = `<h2 style="font-size:20px">${w ? `🎄 Round ${r + 1} of ${nR()}` : 'Guess locked in ✓'}</h2><div class="dist">${w ? 'Players are guessing…' : 'Waiting for the others…'} <b>${done}/${ids.length}</b> guessed</div>
     ${isHost() ? '<div class="btns"><button id="endRoundBtn">End round now</button></div>' : ''}`;
   $('#resPanel').classList.add('on');
   if ($('#endRoundBtn')) $('#endRoundBtn').onclick = () => api('endround').then(pollRoom).catch(apiError);
 }
 function playerRows(d, r) {
-  return Object.keys(d.players).map((id, i) => ({ id, name: d.players[id].name, color: COLORS[i % COLORS.length], g: d.guesses[r + ':' + id] || null, me: id === sessId() }));
+  const all = Object.keys(d.players);
+  return playerIds(d).map(id => ({ id, name: d.players[id].name, color: COLORS[all.indexOf(id) % COLORS.length], g: d.guesses[r + ':' + id] || null, me: id === sessId() }));
 }
 function standings(d, upto) {
-  return Object.keys(d.players).map((id, i) => {
+  const all = Object.keys(d.players);
+  return playerIds(d).map(id => {
+    const i = all.indexOf(id);
     let tot = 0; const per = [];
     for (let k = 0; k <= upto; k++) { const p = (d.guesses[k + ':' + id] || {}).pts || 0; tot += p; per.push(p); }
     return { id, name: d.players[id].name, color: COLORS[i % COLORS.length], tot, per, me: id === sessId() };
@@ -1643,11 +1736,11 @@ function roomTag(d, id) {
 }
 // end-of-game awards: [{icon, title, names, detail}], skipping any nobody earned. Ties list everyone.
 function liveAwards(d) {
-  const ids = Object.keys(d.players || {}), rounds = (d.room && d.room.rounds) || [], out = [];
+  const ids = playerIds(d), rounds = (d.room && d.room.rounds) || [], out = [], NR = rounds.length || ROUNDS;
   const name = id => d.players[id].name;
   const add = (icon, title, list, detail) => { const u = [...new Set(list)]; if (u.length) out.push({ icon, title, names: u.map(name), detail }); };
   const placed = [];   // guesses on the map with a real distance
-  for (const id of ids) for (let r = 0; r < ROUNDS; r++) {
+  for (const id of ids) for (let r = 0; r < NR; r++) {
     const g = d.guesses[r + ':' + id];
     if (g && g.lat != null && g.km != null && isFinite(+g.km)) placed.push({ id, r, g, km: +g.km });
   }
@@ -1669,12 +1762,12 @@ function liveAwards(d) {
   }
   // place = 1 + players with a strictly higher total, so ties share the better place
   const placeIn = st => { const o = {}; st.forEach(x => { o[x.id] = 1 + st.filter(y => y.tot > x.tot).length; }); return o; };
-  const p0 = placeIn(standings(d, 0)), p4 = placeIn(standings(d, ROUNDS - 1));
+  const p0 = placeIn(standings(d, 0)), p4 = placeIn(standings(d, NR - 1));
   const up = {}; ids.forEach(id => { up[id] = p0[id] - p4[id]; });
   const most = ids.length ? Math.max(...ids.map(id => up[id])) : 0;
   if (most >= 2) add('📈', 'Comeback Kid', ids.filter(id => up[id] === most), `up ${most} places`);
   const perf = {};
-  for (const id of ids) for (let r = 0; r < ROUNDS; r++) { const g = d.guesses[r + ':' + id]; if (g && g.pts === 5000) perf[id] = (perf[id] || 0) + 1; }
+  for (const id of ids) for (let r = 0; r < NR; r++) { const g = d.guesses[r + ':' + id]; if (g && g.pts === 5000) perf[id] = (perf[id] || 0) + 1; }
   const pids = Object.keys(perf);
   if (pids.length) {
     const counts = [...new Set(pids.map(id => perf[id]))], n = counts[0];
@@ -1692,7 +1785,7 @@ function showLiveResult(d) {
   if (live.resultSig === sig) return;
   live.resultSig = sig;
   const R = game.rounds[r];
-  if (live.revealRound !== r) { live.revealRound = r; const g = d.guesses[r + ':' + sessId()]; revealSound(g ? g.pts || 0 : 0, !!(g && g.lat != null)); }
+  if (live.revealRound !== r) { live.revealRound = r; const g = d.guesses[r + ':' + sessId()]; if (watching(d)) Snd.play('reveal'); else revealSound(g ? g.pts || 0 : 0, !!(g && g.lat != null)); }
   hudLive(d); clearInterval(timerId); hideTimer();
   if (guessMarker) guessMarker.setMap(null);
   $('#block').classList.remove('on');
@@ -1710,8 +1803,8 @@ function showLiveResult(d) {
   });
   map.fitBounds(b, sidePad(60));
   rows.sort((a, c) => ((c.g || {}).pts || 0) - ((a.g || {}).pts || 0));
-  const last = r >= ROUNDS - 1;
-  $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:1px">Round ${r + 1} of ${ROUNDS} · Room ${esc(room.code)}</div>
+  const last = r >= nR() - 1;
+  $('#resPanel').innerHTML = `<div style="color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:1px">Round ${r + 1} of ${nR()} · Room ${esc(room.code)}</div>
     <div class="where" style="margin:4px 0 6px">📍 ${esc(R.desc || R.region)} · <a href="${mapsLink(R)}" target="_blank">open in Google Maps</a></div>
     <div class="sub">This round</div>
     <div class="rounds">${rows.map(x => `<div${x.me ? ' class="me"' : ''}><span><span style="color:${x.color}">●</span> ${esc(x.name)}${x.me ? ' (you)' : ''}</span><span>${x.g && x.g.km != null ? fmtDist(x.g.km) : 'no guess'} · <b>${((x.g || {}).pts || 0).toLocaleString()}</b></span></div>`).join('')}</div>
@@ -1726,14 +1819,14 @@ function showLiveFinal(d) {
   if (live.finalShown) return;
   live.finalShown = true;
   if (d.room.ranked && d.room.ranked.res) liveAt = 0; // ranks just changed: the next home visit reloads the Live board
-  game.idx = ROUNDS - 1; game.phase = 'final'; hud(); $('#hMode').innerHTML = `Room <b>${esc(d.room.code)}</b> · final`;
+  game.idx = nR() - 1; game.phase = 'final'; hud(); $('#hMode').innerHTML = `Room <b>${esc(d.room.code)}</b> · final`;
   clearInterval(timerId); hideTimer();
   if (guessMarker) guessMarker.setMap(null);
   $('#block').classList.remove('on');
   $('#mapBox').classList.add('result');
   clearResultLayers();
   const b = new G.LatLngBounds(); game.rounds.forEach((r, i) => drawRoundOnMap(r, i, b)); map.fitBounds(b, sidePad(50));
-  const st = standings(d, ROUNDS - 1);
+  const st = standings(d, nR() - 1);
   hideClue();
   // rank change: room.ranked is saved together with state 'final', so it is in this same d
   const rk = d.room.ranked || null, res = rk && rk.res && typeof rk.res === 'object' ? rk.res : null, sids = (rk && rk.sids) || {};
@@ -1765,33 +1858,37 @@ function showLiveFinal(d) {
     <div class="rounds">${st.map((x, i) => `<div${x.me ? ' class="me"' : ''}><span>${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.'} <span style="color:${x.color}">●</span> ${esc(x.name)}${x.me ? ' (you)' : ''}${rankCell(x.id)}
       <span style="color:var(--muted);font-size:14px;font-weight:400"> ${x.per.map(v => (v / 1000).toFixed(1) + 'k').join(' · ')}</span></span><b>${x.tot.toLocaleString()}</b></div>`).join('')}</div>
     ${awards.length || records.length ? `<div class="sub">Awards</div><div class="awards" style="font-size:14px;line-height:1.7">${records.map(x => `<div>${esc(recLine(x))}</div>`).join('')}${awards.map(a => `<div>${esc(awardLine(a))}</div>`).join('')}</div>` : ''}
-    <div class="btns"><button class="primary" id="liveCopy">Copy results</button><button id="liveHome">⌂ Back to home</button></div>`;
+    <div class="btns"><button class="primary" id="liveCopy">Copy results</button><button id="liveHome">⌂ Back to home</button>${isParty(d) && isHost() ? '<button id="liveReset">🔄 Reset room</button>' : ''}</div>`;
   $('#resPanel').classList.add('on', 'big');
+  if ($('#liveReset')) $('#liveReset').onclick = () => { if (!confirm('Reset the XMAS room? Scores are wiped and everyone goes back to the lobby.')) return; api('reset').then(pollRoom).catch(apiError); };
   $('#liveCopy').onclick = () => copy(`Geo Clue live room ${d.room.code}\n` + st.map((x, i) => `${i + 1}. ${x.name} — ${x.tot.toLocaleString()}`).join('\n')
     + (records.length || awards.length ? '\n\n' + records.map(recLine).concat(awards.map(awardLine)).join('\n') : ''));
   $('#liveHome').onclick = showHome;
 }
 function renderLobby(d) {
-  const room = d.room, ids = Object.keys(d.players), host = room.hostId === sessId();
+  const room = d.room, all = Object.keys(d.players), ids = playerIds(d), host = room.hostId === sessId(), party = isParty(d);
   const ask = openAsk(d), nameOf = id => esc((d.players[id] || {}).name || 'Someone');
-  const sig = JSON.stringify([ids, ids.map(id => d.players[id].name), room.settings, room.hostId, d.ranks || null, d.crown || null, host && ask]);
+  const sig = JSON.stringify([all, all.map(id => d.players[id].name), room.settings, room.hostId, d.ranks || null, d.crown || null, host && ask]);
   if (live.lobbySig === sig && $('#lobby').classList.contains('on')) return;
   live.lobbySig = sig;
   const opt = (list, val) => list.map(([k, n]) => `<option value="${k}" ${String(k) === String(val) ? 'selected' : ''}>${n}</option>`).join('');
   const link = location.origin + location.pathname + '?room=' + room.code;
-  $('#lobbyBody').innerHTML = `<div class="hicon">🌍</div><div class="hlogo small">Geo<span>Clue</span> · Live room</div>
+  const NRm = (room.rounds || []).length || ROUNDS;
+  $('#lobbyBody').innerHTML = `${party ? `<div class="hicon">🎄</div><div class="hlogo small">Geo<span>Clue</span> · Christmas Party</div>
+    <p class="tag" style="margin:0 0 6px">8 festive spots around the world. Some are famous Christmas movie locations!</p>` : '<div class="hicon">🌍</div><div class="hlogo small">Geo<span>Clue</span> · Live room</div>'}
     <p class="tag" style="margin:0">Room code</p><div class="rcode">${esc(room.code)}</div>
     <div style="display:flex;gap:6px;margin:10px 0 16px"><input readonly value="${esc(link)}" id="lbLink"><button id="lbCopy">Copy invite</button></div>
-    <div class="today" style="display:block"><b>Players (${ids.length}/10)</b>
-      <div class="rounds" style="margin:8px 0 0">${ids.map((id, i) => `<div><span><span style="color:${COLORS[i % COLORS.length]}">●</span> ${esc(d.players[id].name)}${roomTag(d, id)}${id === room.hostId ? '<span class="help"> · host</span>' : ''}${id === sessId() ? ' (you)' : ''}</span>${id !== room.hostId ? `<button class="giveHost" data-id="${esc(id)}" data-name="${esc(d.players[id].name)}">Make host</button>` : ''}</div>`).join('')}</div></div>
+    ${party ? `<p class="help" style="margin:-8px 0 12px">📺 Host: <b>${nameOf(room.hostId)}</b>${host ? ' (you)' : ''} · runs the screen, doesn't play</p>` : ''}
+    <div class="today" style="display:block"><b>Players (${ids.length}/${party ? 50 : 10})</b>
+      <div class="rounds" style="margin:8px 0 0">${ids.map(id => ({ id, i: all.indexOf(id) })).map(({ id, i }) => `<div><span><span style="color:${COLORS[i % COLORS.length]}">●</span> ${esc(d.players[id].name)}${roomTag(d, id)}${id === room.hostId ? '<span class="help"> · host</span>' : ''}${id === sessId() ? ' (you)' : ''}</span>${id !== room.hostId ? `<button class="giveHost" data-id="${esc(id)}" data-name="${esc(d.players[id].name)}">Make host</button>` : ''}</div>`).join('')}</div></div>
     ${host && ask ? `<div class="today hostAsk" style="display:block"><b>${nameOf(ask.from)}</b> ${ask.from === ask.to ? 'asks to be the host' : `asks to make <b>${nameOf(ask.to)}</b> the host`}.
       <div class="hbtns" style="margin-top:8px"><button class="primary" id="askYes">Yes</button><button id="askNo">No</button></div></div>` : ''}
     ${host ? `<div class="grid2" style="text-align:left;margin:0 0 6px">
         <div><div class="help">Movement</div><select id="lbMove">${opt(Object.entries(MOVES), room.settings.move)}</select></div>
         <div><div class="help">Round timer</div><select id="lbTimer">${opt(LIVE_TIMERS.map(t => [t, timerName(t)]), room.settings.timer)}</select></div></div>
-      <p class="help">Map: ${esc((has(PACKS, room.settings.pack) ? PACKS[room.settings.pack] : PACKS.world).name)} · 5 rounds</p>`
-    : `<p class="help">${esc((has(PACKS, room.settings.pack) ? PACKS[room.settings.pack] : PACKS.world).name)} · ${has(MOVES, room.settings.move) ? MOVES[room.settings.move] : 'Moving'} · ⏱ ${room.settings.timer ? timerName(room.settings.timer) + ' per round' : 'no timer'} · 5 rounds</p>`}
-    <div class="hbtns">${host ? `<button class="primary" id="lbStart">Start game · ${ids.length} player${ids.length > 1 ? 's' : ''}</button>` : '<button disabled>Waiting for the host to start…</button>'}
+      <p class="help">Map: ${esc((has(PACKS, room.settings.pack) ? PACKS[room.settings.pack] : PACKS.world).name)} · ${NRm} rounds</p>`
+    : `<p class="help">${esc((has(PACKS, room.settings.pack) ? PACKS[room.settings.pack] : PACKS.world).name)} · ${has(MOVES, room.settings.move) ? MOVES[room.settings.move] : 'Moving'} · ⏱ ${room.settings.timer ? timerName(room.settings.timer) + ' per round' : 'no timer'} · ${NRm} rounds</p>`}
+    <div class="hbtns">${host ? `<button class="primary" id="lbStart"${party && !ids.length ? ' disabled' : ''}>Start game · ${ids.length} player${ids.length !== 1 ? 's' : ''}</button>` : '<button disabled>Waiting for the host to start…</button>'}
       <button id="lbLeave">Leave room</button></div>`;
   $('#lobby').classList.add('on');
   $('#lbCopy').onclick = () => copy(link);

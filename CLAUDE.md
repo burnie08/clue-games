@@ -88,6 +88,12 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 - Redis keys: `gc:room:CODE` (room JSON), `gc:room:CODE:p` (players hash), `gc:room:CODE:g` (guesses hash, field `round:playerId`), `gc:room:CODE:c` (chat hash, field `time:playerId`, max 200 per room, 1 message/second per player), `gc:room:CODE:r` (one-time award lock, see ranks), `gc:room:CODE:h` (host check-in time), `gc:room:CODE:a` (open request to change host, JSON `{from,to,at}`, gone after 60 s), `gc:rk:*` (rank keys, see ranks).
 - **Chat** (Geo Clue only for now): 💬 button bottom-left in lobby, game and final screen. `get` returns `chat` sorted by time. After the game ends the page keeps checking every 5s for 15 min so chat still works.
 
+## Geo Clue Christmas party room (XMAS)
+- `geo-clue.html?room=XMAS`: fixed 8-spot Christmas game (`XMAS` list in the page: pano, heading, region, fact, flag, emoji art). The first person to open it makes the room (`create` with `party: true`, only allowed for codes in `PARTY` in `api/room.js`) and owns it: their device (`ownerPid`) takes host back on any poll.
+- Host only watches and runs the screen: never counted as a player (`playerIds()`), can't guess. Late players can join mid-game. Max 50 players, room lasts 72h, never counts for ranks (`ranked.skip = 'party'`). Host has 🔄 Reset room on the final screen (`reset` action: back to lobby, guesses wiped).
+- After each round a 🎄 fact card about the spot replaces the spotting clue. Festive look (`body.xmas`: snow, red/green) and a Jingle Bells lo-fi loop (`xsection` in `Snd`).
+- Normal rooms are unchanged (5 rounds). Round counts on the page come from `nR()` / `room.rounds.length`.
+
 ## Geo Clue live room ranks
 - **What counts**: Geo Clue live rooms only (`settings.game === 'geo'`), reached the final screen, and **4+ different devices** (`pid`) made at least one guess (`MIN_PLAYERS`). Each device counts once (its best total if two tabs). Old games from before this shipped don't count.
 - **Points** by final place (ties share the better place): winner +3, rest of top half +1, middle 0, bottom quarter −1. **Floor**: points never drop below the start of your current rank.
@@ -117,6 +123,7 @@ node smoke-room-games.js    # room API with game/hard/ans/pick, Geo Clue redirec
 node smoke-ntt.js           # Name That Team solo
 node smoke-ntt-multi.js     # Name That Team challenge + live room
 node smoke-hh.js            # Hometown Heroes
+node smoke-xmas.js          # Christmas party room XMAS: 8 rounds, watching host, late join, facts, reset
 node smoke-chat.js          # Geo Clue live room chat
 node smoke-board.js         # api/board.js (Live standings, Hall of Fame) + the Office Standings home board in the page
 node test-ranks.js          # lib/ranks.js math + page copy of the ladder
