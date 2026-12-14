@@ -397,20 +397,21 @@ const ROUNDS = 5;
 // CHRISTMAS PARTY ROOM (code XMAS) — 8 fixed spots, checked by hand: road photos you can walk around in.
 // After each round a "Christmas fact" card says what the spot is about (in place of the spotting clue), with a photo:
 // free-licence photos from Wikimedia Commons, credited on the card (credit = the file's name on Commons).
+// still / stillBy: a picture the owner chose for a movie spot, shown first and linked from where it is hosted (not copied).
 // ============================================================
 const PARTY_CODE = 'XMAS';
 const XMAS = [
   { pano: 'LgH_wV-ZbMgFGTc8vbY9nQ', photo: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/1/10/Santa_Claus_Village.jpg/960px-Santa_Claus_Village.jpg', credit: 'Santa_Claus_Village.jpg', heading: 287, lat: 66.54323264603384, lng: 25.846077065638003, region: 'Santa Claus Village, Finland', flag: 'fi', art: '🎅❄️',
     fact: "Santa's official home sits right on the Arctic Circle in Rovaniemi, Lapland. Visitors step over the white Arctic Circle line, post letters at Santa's own post office and meet the big man any day of the year." },
-  { pano: 'uRDmLGRfutYpUF7ZJYajnw', photo: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/6/61/Plaza_Hotel_NYC.jpg/960px-Plaza_Hotel_NYC.jpg', credit: 'Plaza_Hotel_NYC.jpg', heading: 270, lat: 40.76440440644996, lng: -73.97326725812378, region: 'The Plaza Hotel, New York', flag: 'us-ny', art: '🏨🧳',
+  { pano: 'uRDmLGRfutYpUF7ZJYajnw', still: 'https://media-cldnry.s-nbcnews.com/image/upload/t_fit-1500w,f_auto,q_auto:best/rockcms/2023-12/the-plaza-hotel-home-alone-2-2x1-zz-231205-2408f2.jpg', stillBy: 'NBC News', photo: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/6/61/Plaza_Hotel_NYC.jpg/960px-Plaza_Hotel_NYC.jpg', credit: 'Plaza_Hotel_NYC.jpg', heading: 270, lat: 40.76440440644996, lng: -73.97326725812378, region: 'The Plaza Hotel, New York', flag: 'us-ny', art: '🏨🧳',
     fact: 'Home Alone 2: Lost in New York (1992). Kevin checks into The Plaza with his dad\'s credit card and runs up a giant room service bill. The hotel\'s owner at the time even pops up in the lobby to give him directions.' },
   { pano: 'R25Uy6KCOPo21cNxmvmF-A', photo: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3e/Fort_Christmas_historical_Park_-_Fort_Entrance.jpg/960px-Fort_Christmas_historical_Park_-_Fort_Entrance.jpg', credit: 'Fort_Christmas_historical_Park_-_Fort_Entrance.jpg', heading: 90, lat: 28.536575067057374, lng: -81.01738934773374, region: 'Christmas, Florida', flag: 'us-fl', art: '🌴🎄',
     fact: 'Yes, a real town called Christmas! It is named after Fort Christmas, an army fort started on Christmas Day 1837. Every December people mail cards through the tiny post office just to get a "Christmas, FL" postmark.' },
-  { pano: '7at0tWD-5xrBFpNDrrUFnw', photo: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f6/St_Lukes_Mews_-_2025-06-14.jpg/960px-St_Lukes_Mews_-_2025-06-14.jpg', credit: 'St_Lukes_Mews_-_2025-06-14.jpg', heading: 290, lat: 51.517813, lng: -0.203264, region: 'Love Actually doorway, London', flag: 'gb', art: '💌🪧',
+  { pano: '7at0tWD-5xrBFpNDrrUFnw', still: 'https://img.buzzfeed.com/buzzfeed-static/static/2022-12/7/16/asset/b2a3cb0ddbe7/sub-buzz-616-1670429316-3.png?resize=990:604', stillBy: 'BuzzFeed', photo: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f6/St_Lukes_Mews_-_2025-06-14.jpg/960px-St_Lukes_Mews_-_2025-06-14.jpg', credit: 'St_Lukes_Mews_-_2025-06-14.jpg', heading: 290, lat: 51.517813, lng: -0.203264, region: 'Love Actually doorway, London', flag: 'gb', art: '💌🪧',
     fact: "Love Actually (2003). On this little lane in Notting Hill, Mark stands at Juliet's door holding up his famous cue cards while a carol plays on a stereo. The door is number 27." },
   { pano: 'Gwic-Sw7dVQNMk9qPzXf5Q', photo: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1b/Santa_Claus_Indiana.jpg/960px-Santa_Claus_Indiana.jpg', credit: 'Santa_Claus_Indiana.jpg', heading: 247, lat: 38.11546809578936, lng: -86.90874706684264, region: 'Santa Claus, Indiana', flag: 'us-in', art: '🎁✉️',
     fact: 'A town that is actually named Santa Claus. Local legend says the name was picked at a Christmas Eve meeting in the 1850s. Volunteers called "elves" answer thousands of letters to Santa sent here every year.' },
-  { pano: 'dIFKReH-WPoQritAI0uVrA', photo: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a2/A_Christmas_Story_House_-_2.jpg/960px-A_Christmas_Story_House_-_2.jpg', credit: 'A_Christmas_Story_House_-_2.jpg', heading: 82, lat: 41.46868134622763, lng: -81.6876214641092, region: 'A Christmas Story house, Cleveland', flag: 'us-oh', art: '🦵💡',
+  { pano: 'dIFKReH-WPoQritAI0uVrA', still: 'https://experiencetremont.com/wp-content/uploads/2019/03/Christmas-Story-House.jpg', stillBy: 'Experience Tremont', photo: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a2/A_Christmas_Story_House_-_2.jpg/960px-A_Christmas_Story_House_-_2.jpg', credit: 'A_Christmas_Story_House_-_2.jpg', heading: 82, lat: 41.46868134622763, lng: -81.6876214641092, region: 'A Christmas Story house, Cleveland', flag: 'us-oh', art: '🦵💡',
     fact: "A Christmas Story (1983). This is Ralphie's house, now a museum. The leg lamp still glows in the front window. Ralphie just wanted a Red Ryder BB gun, but everyone said he'd shoot his eye out." },
   { pano: 'kxB-Ba0M33ofLsQHPHYYMA', photo: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/0/00/Santa_Clause_House%2C_North_Pole%2C_Fairbanks%2C_Alaska.jpg/960px-Santa_Clause_House%2C_North_Pole%2C_Fairbanks%2C_Alaska.jpg', credit: 'Santa_Clause_House,_North_Pole,_Fairbanks,_Alaska.jpg', heading: 225, lat: 64.75488574367658, lng: -147.34254402064795, region: 'Santa Claus House, North Pole, Alaska', flag: 'us-ak', art: '🦌🍭',
     fact: 'North Pole, Alaska is a real town near Fairbanks, about 1,700 miles from the actual North Pole. Its streetlights are painted like candy canes, and Santa Claus House next door to a giant Santa statue sells Christmas all year.' },
@@ -568,8 +569,14 @@ function showClue(r) {
     hideClue(); clueFor = r.pano;
     $('#clueT').innerHTML = `<img class="cf" src="https://flagcdn.com/w40/${xf.flag}.png" alt="" onerror="this.remove()">🎄 ${esc(xf.region)}`;
     $('#clueTx').textContent = xf.fact;
-    $('#clueArt').innerHTML = clueArt(['emoji', xf.art]) + `<img src="${esc(xf.photo)}" alt="${esc(xf.region)}" onerror="this.remove()">`   // emoji shows if the photo can't load
-      + `<a class="credit" href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(xf.credit)}" target="_blank" rel="noopener">Photo: Wikimedia Commons</a>`;
+    // a movie still or picture the owner picked (linked where it is hosted, never copied here) when there is one,
+    // else the free Commons photo; if a picture can't load the next one is tried, and the emoji shows if none can
+    const pics = (xf.still ? [[xf.still, xf.stillBy, xf.still]] : []).concat([[xf.photo, 'Wikimedia Commons', 'https://commons.wikimedia.org/wiki/File:' + encodeURIComponent(xf.credit)]]);
+    $('#clueArt').innerHTML = clueArt(['emoji', xf.art]) + '<img alt=""><a class="credit" target="_blank" rel="noopener"></a>';
+    const img = $('#clueArt img'), cr = $('#clueArt .credit');
+    let pi = 0;
+    const tryPic = () => { if (pi >= pics.length) { img.remove(); cr.remove(); return; } const [src, by, href] = pics[pi++]; img.src = src; img.alt = xf.region; cr.textContent = 'Photo: ' + by; cr.href = href; };
+    img.onerror = tryPic; tryPic();
     $('#clueCard').classList.add('photo');
     clueTimer = setTimeout(() => { $('#clueCard').classList.add('on'); Snd.play('clue'); }, 1500);
     return;
