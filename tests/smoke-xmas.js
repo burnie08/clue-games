@@ -10,6 +10,7 @@ function run(c){cmds++;const [op,k,...a]=c;switch(op){
  case 'HSET':{const h=db.get(k)||{};h[a[0]]=a[1];db.set(k,h);return 1;}
  case 'HSETNX':{const h=db.get(k)||{};if(a[0] in h)return 0;h[a[0]]=a[1];db.set(k,h);return 1;}
  case 'HGETALL':{const h=db.get(k)||{};return Object.entries(h).flat();}
+ case 'HDEL':{const h=db.get(k)||{};let n=0;for(const f of a)if(f in h){delete h[f];n++;}return n;}
  case 'EXPIRE':return 1;case 'DEL':{let n=0;for(const x of [k,...a])if(db.delete(x))n++;return n;}default:throw new Error('cmd '+op);}}
 process.env.KV_REST_API_URL='https://fake.upstash';process.env.KV_REST_API_TOKEN='t';
 global.fetch=async(u,o)=>({ok:true,json:async()=>JSON.parse(o.body).map(c=>({result:run(c)}))});
@@ -91,7 +92,18 @@ let fails=0;const check=(label,ok,info)=>{console.log((ok?'PASS ':'FAIL ')+label
    check('other computer takes host on a finished party room',JSON.parse(db.get('gc:room:XMAS')).hostId===P.w.sessionStorage.getItem('gc:sid'));
    check('and gets the reset button',!!P.d.querySelector('#liveReset'));
    P.w.confirm=()=>true;P.d.querySelector('#liveReset').click();await sleep(60);
-   check('reset from the other computer works',JSON.parse(db.get('gc:room:XMAS')).state==='lobby'); }
+   check('reset from the other computer works',JSON.parse(db.get('gc:room:XMAS')).state==='lobby');
+   // host removes a player from the lobby
+   await P.poll();await B.poll();
+   const bid=B.w.sessionStorage.getItem('gc:sid');
+   const nk=await callApi({action:'kick',code:'XMAS',id:bid,to:P.w.sessionStorage.getItem('gc:sid')});
+   check('only the host can remove players',nk.status===403,nk.status);
+   check('host sees Remove buttons, players do not',P.d.querySelectorAll('#lobbyBody .kickP').length>0&&B.d.querySelectorAll('#lobbyBody .kickP').length===0);
+   const kb=[...P.d.querySelectorAll('#lobbyBody .kickP')].find(x=>x.dataset.id===bid);
+   P.w.confirm=()=>true;kb.click();await sleep(60);
+   check('removed player is gone from the room',!(bid in (db.get('gc:room:XMAS:p')||{})));
+   await B.poll();
+   check('removed player is sent home',!B.d.querySelector('#lobby').classList.contains('on')&&/removed/.test(B.d.body.textContent)); }
  // owner device in a new tab takes host back
  rr.hostId=B.w.sessionStorage.getItem('gc:sid');db.set('gc:room:XMAS',JSON.stringify(rr));
  const A2=browser('Andrew',XU);A2.w.localStorage.setItem('gc:pid',A.w.localStorage.getItem('gc:pid'));await sleep(30);
