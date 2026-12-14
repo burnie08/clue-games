@@ -312,6 +312,14 @@ module.exports = async (req, res) => {
       await redis([['DEL', K + ':g', K + ':r']]);
     } else if (action === 'endround') {
       room.forceEnd = room.round;
+    } else if (action === 'kick') {
+      // host removes a player (a ghost tab, or someone who shouldn't be there); Geo Clue rooms only, not after the final
+      const to = clean(body.to, 40);
+      if ((room.settings.game || 'geo') !== 'geo') return fail(400, 'Not available in this game');
+      if (room.state === 'final') return fail(409, 'The game is over');
+      if (!data.players[to] || to === id) return fail(400, 'That player is not in this room');
+      await redis([['HDEL', K + ':p', to]]);
+      return res.status(200).json({ ok: true });
     } else if (action === 'sethost') {
       // host hands host to another player (Geo Clue only: the other pages can't redraw after a host change)
       const to = clean(body.to, 40);
