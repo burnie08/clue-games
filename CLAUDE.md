@@ -90,7 +90,7 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 
 ## Geo Clue Christmas party room (XMAS)
 - `geo-clue.html?room=XMAS`: fixed 8-spot Christmas game (`XMAS` list in the page: pano, heading, region, fact, flag, emoji art). The first person to open it makes the room (`create` with `party: true`, only allowed for codes in `PARTY` in `api/room.js`) and owns it: their device (`ownerPid`) takes host back on any poll.
-- Host only watches and runs the screen: never counted as a player (`playerIds()`), can't guess. Late players can join mid-game. Max 50 players, room lasts 72h, never counts for ranks (`ranked.skip = 'party'`). Host has 🔄 Reset room on the final screen (`reset` action: back to lobby, guesses wiped).
+- Host only watches and runs the screen: never counted as a player (`playerIds()`), can't guess. Anyone can join at any time, even after the final (so the owner can always get back in and Reset). Max 50 players, room lasts 72h, never counts for ranks (`ranked.skip = 'party'`). Host has 🔄 Reset room on the final screen (`reset` action: back to lobby, guesses wiped).
 - After each round a 🎄 fact card about the spot replaces the spotting clue. Festive look (`body.xmas`: snow, red/green) and a Jingle Bells lo-fi loop (`xsection` in `Snd`).
 - Normal rooms are unchanged (5 rounds). Round counts on the page come from `nR()` / `room.rounds.length`.
 

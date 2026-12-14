@@ -76,7 +76,11 @@ let fails=0;const check=(label,ok,info)=>{console.log((ok?'PASS ':'FAIL ')+label
  const fr=JSON.parse(db.get('gc:room:XMAS'));
  check('party game does not count for ranks',fr.ranked&&fr.ranked.skip==='party',fr.ranked);
  check('host gets a reset button',!!A.d.querySelector('#liveReset'));
- A.w.confirm=()=>true;A.d.querySelector('#liveReset').click();await sleep(60);await A.poll();await B.poll();
+ // owner opens a new tab while the room sits on the final screen: they can still get in and take host back
+ const A3=browser('Andrew',XU);A3.w.localStorage.setItem('gc:pid',A.w.localStorage.getItem('gc:pid'));await sleep(30);
+ A3.d.querySelector('#hJoinInv').click();await sleep(60);await A3.ready();await A3.poll();
+ check('owner new tab is host again and sees reset',JSON.parse(db.get('gc:room:XMAS')).hostId===A3.w.sessionStorage.getItem('gc:sid')&&!!A3.d.querySelector('#liveReset'),JSON.parse(db.get('gc:room:XMAS')).hostId);
+ A3.w.confirm=()=>true;A3.d.querySelector('#liveReset').click();await sleep(60);await A3.poll();await B.poll();
  const rr=JSON.parse(db.get('gc:room:XMAS'));
  check('reset: back to lobby, guesses wiped',rr.state==='lobby'&&!db.has('gc:room:XMAS:g'),rr.state);
  check('reset puts the round timer back to 45s',rr.settings.timer===45,rr.settings.timer);
