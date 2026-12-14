@@ -205,6 +205,7 @@ body.xmas #clueCard .ct{color:#ff8a8f}
 #clueCard.photo .cx{font-size:18px}
 #clueCard.photo .close{z-index:2;background:#000a;color:#fff;border-radius:50%;right:16px;top:16px}
 @media (max-width:700px){#clueCard.photo .cart{aspect-ratio:16/8}#clueCard.photo .cx{font-size:15px}#clueCard.photo{max-height:46vh;overflow:auto}}
+#cardNav{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;display:flex;gap:14px;align-items:center;background:#000c;padding:8px 12px;border-radius:12px;font-weight:700}
 .xmasInv{border-color:#e8434b!important;background:linear-gradient(135deg,#2a1518,#14261b)!important}
 </style>
 </head>
@@ -1936,9 +1937,25 @@ $('#hCreate').onclick = needKey(createRoom);
 $('#hJoin').onclick = needKey(() => joinRoom($('#hCode').value));
 $('#hCode').onkeydown = e => { if (e.key === 'Enter') $('#hJoin').click(); };
 
+// ---------- Christmas card preview: geo-clue.html?cards=xmas flips through the 8 fact cards (no game, no Street View) ----------
+function previewCards() {
+  hideHome(); document.body.classList.add('xmas');
+  let i = 0;
+  const bar = document.createElement('div'); bar.id = 'cardNav'; document.body.appendChild(bar);
+  const draw = () => {
+    hideClue(); showClue(XMAS[i]); clearTimeout(clueTimer); $('#clueCard').classList.add('on');
+    bar.innerHTML = `<button id="cnPrev"${i ? '' : ' disabled'}>◀</button><span>Round ${i + 1} of ${XMAS.length}</span><button id="cnNext"${i < XMAS.length - 1 ? '' : ' disabled'}>▶</button>`;
+    $('#cnPrev').onclick = () => { i--; draw(); }; $('#cnNext').onclick = () => { i++; draw(); };
+  };
+  $('#clueX').onclick = () => {};   // keep the card up in the preview
+  document.addEventListener('keydown', e => { if (e.key === 'ArrowRight' && i < XMAS.length - 1) { i++; draw(); } if (e.key === 'ArrowLeft' && i) { i--; draw(); } });
+  draw();
+}
+
 // ---------- init ----------
 readUrl();
 showHome();
+if (new URLSearchParams(location.search).get('cards') === 'xmas') previewCards();
 loadServerKey().then(() => { if (homeOn()) renderHome(); });
 </script>
 </body>

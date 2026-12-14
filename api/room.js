@@ -24,7 +24,7 @@ const LOCK_PLACEHOLDER_TTL = 30;
 // Party rooms: one fixed code, made by the first person to open it (the owner). The host only watches and runs the
 // screen (never counted as a player), late players may join mid-game, the room lasts longer, and it never counts for ranks.
 // The owner's device (pid) takes host back whenever it polls. Host can reset the room to the lobby to play again.
-const PARTY = { XMAS: { ttl: 72 * 3600, max: 50, rounds: 8 } };
+const PARTY = { XMAS: { ttl: 72 * 3600, max: 50, rounds: 8, timer: 45 } };   // timer: seconds per round, set on create and on reset
 const ttlOf = code => (PARTY[code] ? PARTY[code].ttl : TTL);
 const GAMES = ['geo', 'ntt', 'hh'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -174,7 +174,7 @@ module.exports = async (req, res) => {
       if (!id || rounds.length !== want) return fail(400, 'Bad request');
       const room = {
         hostId: id, state: 'lobby', round: 0, startedAt: 0, forceEnd: -1, createdAt: Date.now(),
-        settings: { pack: clean(s.pack, 20) || 'world', move: clean(s.move, 10) || 'move', timer: Math.max(0, Math.min(600, +s.timer || 0)),
+        settings: { pack: clean(s.pack, 20) || 'world', move: clean(s.move, 10) || 'move', timer: body.party && party ? party.timer : Math.max(0, Math.min(600, +s.timer || 0)),
           game: GAMES.includes(s.game) ? s.game : 'geo', hard: s.hard === true, ...(body.party && party ? { party: true } : {}) },
         rounds: rounds.map(r => ({ pano: clean(r.pano, 200), heading: +r.heading || 0, lat: +r.lat, lng: +r.lng, desc: clean(r.desc, 200), region: clean(r.region, 60), ans: clean(r.ans, 40) }))
       };
@@ -305,6 +305,7 @@ module.exports = async (req, res) => {
       // party rooms only: back to the lobby with the same places, scores wiped (to test first, or play again)
       if (!room.settings.party) return fail(400, 'Not available in this room');
       Object.assign(room, { state: 'lobby', round: 0, startedAt: 0, forceEnd: -1 }); delete room.ranked;
+      if (party) room.settings.timer = party.timer;   // back to the party's round timer
       await redis([['DEL', K + ':g', K + ':r']]);
     } else if (action === 'endround') {
       room.forceEnd = room.round;

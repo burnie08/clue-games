@@ -46,7 +46,7 @@ let fails=0;const check=(label,ok,info)=>{console.log((ok?'PASS ':'FAIL ')+label
  check('home shows the Christmas invite',A.d.querySelector('#chalBanner').textContent.includes('Christmas Party'));
  A.d.querySelector('#hJoinInv').click();await sleep(80);await A.ready();await sleep(80);
  const room=JSON.parse(db.get('gc:room:XMAS')||'null');
- check('first visit makes room XMAS with 8 rounds, party on',room&&room.code==='XMAS'&&room.rounds.length===8&&room.settings.party===true,room&&{code:room.code,n:room.rounds.length});
+ check('first visit makes room XMAS with 8 rounds, party on, 45s timer',room&&room.code==='XMAS'&&room.rounds.length===8&&room.settings.party===true&&room.settings.timer===45,room&&{code:room.code,n:room.rounds.length});
  check('lobby looks festive',A.d.body.classList.contains('xmas')&&A.d.querySelector('#lobbyBody').textContent.includes('Christmas Party'));
  const B=browser('Sam',XU),C=browser('Kim',XU);await sleep(40);
  B.d.querySelector('#hJoinInv').click();await sleep(60);await B.ready();
@@ -79,6 +79,7 @@ let fails=0;const check=(label,ok,info)=>{console.log((ok?'PASS ':'FAIL ')+label
  A.w.confirm=()=>true;A.d.querySelector('#liveReset').click();await sleep(60);await A.poll();await B.poll();
  const rr=JSON.parse(db.get('gc:room:XMAS'));
  check('reset: back to lobby, guesses wiped',rr.state==='lobby'&&!db.has('gc:room:XMAS:g'),rr.state);
+ check('reset puts the round timer back to 45s',rr.settings.timer===45,rr.settings.timer);
  check('players see the lobby again',B.d.querySelector('#lobby').classList.contains('on'));
  // owner device in a new tab takes host back
  rr.hostId=B.w.sessionStorage.getItem('gc:sid');db.set('gc:room:XMAS',JSON.stringify(rr));
