@@ -85,6 +85,13 @@ let fails=0;const check=(label,ok,info)=>{console.log((ok?'PASS ':'FAIL ')+label
  check('reset: back to lobby, guesses wiped',rr.state==='lobby'&&!db.has('gc:room:XMAS:g'),rr.state);
  check('reset puts the round timer back to 45s',rr.settings.timer===45,rr.settings.timer);
  check('players see the lobby again',B.d.querySelector('#lobby').classList.contains('on'));
+ // owner's computer is gone: room left on the final screen, a player on another computer becomes host and can reset
+ { const f=JSON.parse(db.get('gc:room:XMAS'));f.state='final';f.hostId='gone';db.set('gc:room:XMAS',JSON.stringify(f));db.set('gc:room:XMAS:h',String(Date.now()-60000));
+   const P=browser('Andrew',XU);await sleep(30);P.d.querySelector('#hJoinInv').click();await sleep(60);await P.ready();await P.poll();await P.poll();
+   check('other computer takes host on a finished party room',JSON.parse(db.get('gc:room:XMAS')).hostId===P.w.sessionStorage.getItem('gc:sid'));
+   check('and gets the reset button',!!P.d.querySelector('#liveReset'));
+   P.w.confirm=()=>true;P.d.querySelector('#liveReset').click();await sleep(60);
+   check('reset from the other computer works',JSON.parse(db.get('gc:room:XMAS')).state==='lobby'); }
  // owner device in a new tab takes host back
  rr.hostId=B.w.sessionStorage.getItem('gc:sid');db.set('gc:room:XMAS',JSON.stringify(rr));
  const A2=browser('Andrew',XU);A2.w.localStorage.setItem('gc:pid',A.w.localStorage.getItem('gc:pid'));await sleep(30);
