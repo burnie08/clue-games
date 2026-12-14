@@ -236,7 +236,8 @@ module.exports = async (req, res) => {
       if (body.game != null && body.game !== game) return res.status(200).json({ ok: false, game });
       if (!data.players[id]) {
         const max = room.settings.party && party ? party.max : MAX_PLAYERS;
-        if (room.state !== 'lobby' && !(room.settings.party && room.state === 'play')) return fail(409, 'That game has already started.');
+        // party room: open in any state, so the owner (or anyone) can get back in after a finished game and the owner can reset it
+        if (room.state !== 'lobby' && !(room.settings.party && party)) return fail(409, 'That game has already started.');
         if (Object.keys(data.players).length >= max) return fail(409, `Room is full (max ${max}).`);
       }
       await redis([['HSET', K + ':p', id, playerJson(clean(body.name, 24) || 'Player', body.pid)], ['EXPIRE', K + ':p', TTL]]);
