@@ -234,7 +234,7 @@ body.xmas #clueCard .ct{color:#ff8a8f}
     <div class="chip" id="hMode"></div>
     <div class="chip" id="timer" hidden></div>
   </div>
-  <div id="jumps"><button id="jumpFwd" title="Jump 5 steps forward">⏫ 5</button><button id="jumpBack" title="Jump 5 steps back">⏬ 5</button></div>
+  <div id="jumps"><button id="jumpFwd" title="Jump 10 steps forward">⏫ 10</button><button id="jumpBack" title="Jump 10 steps back">⏬ 10</button></div>
   <div id="tools"><button id="backBtn" title="Return to start">⟲ Start</button></div>
   <button id="mapToggle" class="primary">🗺 Map</button>
   <div id="mapBox">
@@ -1126,13 +1126,14 @@ async function copy(t) {
 $('#guessBtn').onclick = () => makeGuess(false);
 $('#mapToggle').onclick = () => $('#mapBox').classList.toggle('open');
 $('#mapPin').onclick = e => { e.stopPropagation(); const on = $('#mapBox').classList.toggle('pinned'); settings.mapBig = on; saveSettings(); };
-// Mega jump: walk 5 photos along the road (free metadata lookups), then show only the last one.
+// Mega jump: walk JUMP_N photos (~100 m for 10) along the road (free metadata lookups), then show only the last one.
 // Each step takes the road link closest to the way you face (back: the opposite way), up to 100° off.
-const JUMP_N = 5;
+const JUMP_N = 10;
 let jumping = false;
 async function megaJump(back) {
   if (!game || game.phase !== 'play' || game.move !== 'move' || !pano || jumping) return;
   jumping = true;
+  const btn = $(back ? '#jumpBack' : '#jumpFwd'); btn.style.opacity = .5;   // 10 lookups take a second or two
   const look = pano.getPov().heading;
   let cur = pano.getPano(), dir = back ? look + 180 : look, moved = 0;
   try {
@@ -1145,7 +1146,7 @@ async function megaJump(back) {
       cur = best.pano; dir = best.heading; moved++;
     }
   } catch (e) { /* stop where we got to */ }
-  jumping = false;
+  jumping = false; btn.style.opacity = '';
   if (!moved || !game || game.phase !== 'play') { if (!moved) toast('No road to jump along that way'); return; }
   pano.setPano(cur);
   pano.setPov({ heading: back ? look : dir, pitch: 0 });   // back: keep facing the same way
@@ -1691,9 +1692,9 @@ function showNews() {
   if (!NEWS_ON || LS.get('gc:news', '') === NEWS_ID) return;
   LS.set('gc:news', NEWS_ID);
   openModal(`<h2>✨ New: mega jumps</h2>
-    <p class="help">In moving games, two new buttons sit at the top right:</p>
-    <p class="help"><b>⏫ 5</b> jumps five steps forward down the road.<br><b>⏬ 5</b> jumps five steps back.</p>
-    <img src="img/mega-jump.gif" alt="Mega jumps along a road in Reine, Norway" width="400" height="421" style="display:block;width:100%;max-width:400px;height:auto;margin:10px auto;border-radius:10px">
+    <p class="help">In moving games, two new buttons sit at the top middle:</p>
+    <p class="help"><b>⏫ 10</b> jumps ten steps (about 100 m) down the road.<br><b>⏬ 10</b> jumps ten steps back.</p>
+    <img src="img/mega-jump.gif" alt="Mega jumps along a road in Reine, Norway" width="480" height="393" style="display:block;width:100%;max-width:480px;height:auto;margin:10px auto;border-radius:10px">
     <p class="help" style="font-size:12px;opacity:.7;text-align:center;margin-top:0">Recorded in a real game: Reine, Norway</p>
     <p class="help">Also new: fairer spots. No more boats, walking trails, old blurry photos or the same country twice in one game.</p>
     <div class="btns" style="margin-top:14px;justify-content:flex-start"><button class="primary" id="newsOk">Got it</button></div>`);
