@@ -1773,6 +1773,9 @@ async function pollRoom() {
   const wasHost = live.data ? isHost() : null;   // null on the first poll, so the room creator isn't told
   live.data = d; live.skew = d.now - Date.now();
   const room = d.room;
+  // removed by the host: back to the home screen
+  if (d.players[sessId()]) live.inRoom = true;
+  else if (live.inRoom) { leaveRoom(); showHome(); toast('The host removed you from the room'); return; }
   if (wasHost === false && isHost()) { toast("You're the host now"); }
   askResult(d);
   if (isHost() && room.state === 'lobby') { const a = openAsk(d); if (a && live.askSeen !== a.at) { live.askSeen = a.at; toast(`${(d.players[a.from] || {}).name || 'A player'} asked about host`); } }
@@ -1983,7 +1986,7 @@ function renderLobby(d) {
     <div style="display:flex;gap:6px;margin:10px 0 16px"><input readonly value="${esc(link)}" id="lbLink"><button id="lbCopy">Copy invite</button></div>
     ${party ? `<p class="help" style="margin:-8px 0 12px">📺 Host: <b>${nameOf(room.hostId)}</b>${host ? ' (you)' : ''} · runs the screen, doesn't play</p>` : ''}
     <div class="today" style="display:block"><b>Players (${ids.length}/${party ? 50 : 10})</b>
-      <div class="rounds" style="margin:8px 0 0">${ids.map(id => ({ id, i: all.indexOf(id) })).map(({ id, i }) => `<div><span><span style="color:${COLORS[i % COLORS.length]}">●</span> ${esc(d.players[id].name)}${roomTag(d, id)}${id === room.hostId ? '<span class="help"> · host</span>' : ''}${id === sessId() ? ' (you)' : ''}</span>${id !== room.hostId ? `<button class="giveHost" data-id="${esc(id)}" data-name="${esc(d.players[id].name)}">Make host</button>` : ''}</div>`).join('')}</div></div>
+      <div class="rounds" style="margin:8px 0 0">${ids.map(id => ({ id, i: all.indexOf(id) })).map(({ id, i }) => `<div><span><span style="color:${COLORS[i % COLORS.length]}">●</span> ${esc(d.players[id].name)}${roomTag(d, id)}${id === room.hostId ? '<span class="help"> · host</span>' : ''}${id === sessId() ? ' (you)' : ''}</span><span style="display:flex;gap:4px">${id !== room.hostId ? `<button class="giveHost" data-id="${esc(id)}" data-name="${esc(d.players[id].name)}">Make host</button>` : ''}${host && id !== room.hostId ? `<button class="giveHost kickP" data-id="${esc(id)}" data-name="${esc(d.players[id].name)}">Remove</button>` : ''}</span></div>`).join('')}</div></div>
     ${host && ask ? `<div class="today hostAsk" style="display:block"><b>${nameOf(ask.from)}</b> ${ask.from === ask.to ? 'asks to be the host' : `asks to make <b>${nameOf(ask.to)}</b> the host`}.
       <div class="hbtns" style="margin-top:8px"><button class="primary" id="askYes">Yes</button><button id="askNo">No</button></div></div>` : ''}
     ${host ? `<div class="grid2" style="text-align:left;margin:0 0 6px">
@@ -2000,7 +2003,12 @@ function renderLobby(d) {
   const pushSettings = () => api('settings', { settings: { move: $('#lbMove').value, timer: +$('#lbTimer').value } }).then(pollRoom).catch(apiError);
   if ($('#lbMove')) { $('#lbMove').onchange = pushSettings; $('#lbTimer').onchange = pushSettings; }
   $('#lbLeave').onclick = () => { leaveRoom(); showHome(); };
-  document.querySelectorAll('#lobbyBody .giveHost').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#lobbyBody .kickP').forEach(b => b.onclick = () => {
+    if (!confirm(`Remove ${b.dataset.name} from the room?`)) return;
+    b.disabled = true;
+    api('kick', { to: b.dataset.id }).then(() => { toast(`${b.dataset.name} removed`); pollRoom(); }).catch(e => { b.disabled = false; apiError(e); });
+  });
+  document.querySelectorAll('#lobbyBody .giveHost:not(.kickP)').forEach(b => b.onclick = () => {
     const me = b.dataset.id === sessId(), who = me ? 'you' : b.dataset.name;
     if (host) {
       if (!confirm(`Make ${b.dataset.name} the host? You'll stop being host.`)) return;

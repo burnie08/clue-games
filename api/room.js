@@ -213,7 +213,9 @@ module.exports = async (req, res) => {
       // (5 min if their page was hidden at the last check-in, so looking away doesn't cost them host),
       // a joined player who is still active (lobby: any; play: guessed this or last round) becomes the host
       // Geo Clue only: the Name That Team / Hometown Heroes pages can't redraw after a host change
-      if (id && (room.settings.game || 'geo') === 'geo' && (room.state === 'lobby' || room.state === 'play')) {
+      // party rooms also hand host on from the final screen, so someone can still press Reset if the host's computer is gone
+      const partyEnd = room.settings.party && party && room.state === 'final';
+      if (id && (room.settings.game || 'geo') === 'geo' && (room.state === 'lobby' || room.state === 'play' || partyEnd)) {
         // hostSeen lives in its own key (gc:room:CODE:h) so a check-in never rewrites the room JSON over a host action
         const now = Date.now(), seen = data.hostSeen || room.createdAt || 0, HK = K + ':h';
         const away = body.away === true;
@@ -221,7 +223,7 @@ module.exports = async (req, res) => {
           // check in every 10 s, and straight away when the page is hidden or shown again
           if (now - seen > HOST_SEEN_EVERY || away !== data.hostAway) await redis([['SET', HK, now + (away ? 'a' : ''), 'EX', TTL]]);
         } else if (now - seen > (data.hostAway ? HOST_AWAY_GONE : HOST_GONE) && data.players[id] &&
-            (room.state === 'lobby' || data.guesses[room.round + ':' + id] || data.guesses[(room.round - 1) + ':' + id])) {
+            (room.state === 'lobby' || partyEnd || data.guesses[room.round + ':' + id] || data.guesses[(room.round - 1) + ':' + id])) {
           room.hostId = id; await redis([['SET', HK, String(now), 'EX', TTL]]); await saveRoom(room);
         }
       }
@@ -236,7 +238,8 @@ module.exports = async (req, res) => {
       if (body.game != null && body.game !== game) return res.status(200).json({ ok: false, game });
       if (!data.players[id]) {
         const max = room.settings.party && party ? party.max : MAX_PLAYERS;
-        if (room.state !== 'lobby' && !(room.settings.party && room.state === 'play')) return fail(409, 'That game has already started.');
+        // party room: open in any state, so the owner (or anyone) can get back in after a finished game and the owner can reset it
+        if (room.state !== 'lobby' && !(room.settings.party && party)) return fail(409, 'That game has already started.');
         if (Object.keys(data.players).length >= max) return fail(409, `Room is full (max ${max}).`);
       }
       await redis([['HSET', K + ':p', id, playerJson(clean(body.name, 24) || 'Player', body.pid)], ['EXPIRE', K + ':p', TTL]]);
@@ -309,6 +312,14 @@ module.exports = async (req, res) => {
       await redis([['DEL', K + ':g', K + ':r']]);
     } else if (action === 'endround') {
       room.forceEnd = room.round;
+    } else if (action === 'kick') {
+      // host removes a player (a ghost tab, or someone who shouldn't be there); Geo Clue rooms only, not after the final
+      const to = clean(body.to, 40);
+      if ((room.settings.game || 'geo') !== 'geo') return fail(400, 'Not available in this game');
+      if (room.state === 'final') return fail(409, 'The game is over');
+      if (!data.players[to] || to === id) return fail(400, 'That player is not in this room');
+      await redis([['HDEL', K + ':p', to]]);
+      return res.status(200).json({ ok: true });
     } else if (action === 'sethost') {
       // host hands host to another player (Geo Clue only: the other pages can't redraw after a host change)
       const to = clean(body.to, 40);
