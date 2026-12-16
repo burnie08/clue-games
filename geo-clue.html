@@ -33,6 +33,10 @@ nav button.on{background:var(--accent);color:#1a1300}
 @keyframes edgePulse{0%,100%{box-shadow:inset 0 0 24px 6px #ff2a2a66}50%{box-shadow:inset 0 0 70px 22px #ff2a2ae6}}
 #tools{position:absolute;top:10px;right:10px;z-index:6;display:flex;gap:6px}
 #tools button{background:#000b;padding:8px 10px}
+#jumps{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:6;display:flex;flex-direction:column;gap:4px}
+#jumps button{background:#000b;padding:6px 14px;font-weight:600}
+#jumps button[hidden]{display:none}
+@media (max-width:900px){#jumps{top:54px}}   /* narrow: below the round / score chips */
 #mapBox{position:absolute;right:12px;bottom:24px;width:420px;height:310px;z-index:7;display:flex;flex-direction:column;gap:6px;transition:width .15s,height .15s;opacity:.85}
 #mapBox:hover,#mapBox.pinned{width:min(960px,72vw);height:min(680px,74vh);opacity:1}
 #mapPin{position:absolute;top:8px;right:8px;z-index:1;background:#000b;padding:4px 9px;font-size:15px}
@@ -230,7 +234,8 @@ body.xmas #clueCard .ct{color:#ff8a8f}
     <div class="chip" id="hMode"></div>
     <div class="chip" id="timer" hidden></div>
   </div>
-  <div id="tools"><button id="jumpFwd" title="Jump 5 steps forward">⏫ 5</button><button id="jumpBack" title="Jump 5 steps back">⏬ 5</button><button id="backBtn" title="Return to start">⟲ Start</button></div>
+  <div id="jumps"><button id="jumpFwd" title="Jump 5 steps forward">⏫ 5</button><button id="jumpBack" title="Jump 5 steps back">⏬ 5</button></div>
+  <div id="tools"><button id="backBtn" title="Return to start">⟲ Start</button></div>
   <button id="mapToggle" class="primary">🗺 Map</button>
   <div id="mapBox">
     <button id="mapPin" title="Keep the map big">⤢</button>
@@ -1681,13 +1686,15 @@ function enterRoom(code) {
 }
 // One-time "what's new" box, shown the first time this device enters a live room after a feature ships.
 // Bump NEWS_ID for the next announcement.
-const NEWS_ID = 'jump5', NEWS_ON = false;   // off until the demo clip is added
+const NEWS_ID = 'jump5', NEWS_ON = false;   // off until the new demo clip is approved
 function showNews() {
   if (!NEWS_ON || LS.get('gc:news', '') === NEWS_ID) return;
   LS.set('gc:news', NEWS_ID);
   openModal(`<h2>✨ New: mega jumps</h2>
     <p class="help">In moving games, two new buttons sit at the top right:</p>
     <p class="help"><b>⏫ 5</b> jumps five steps forward down the road.<br><b>⏬ 5</b> jumps five steps back.</p>
+    <img src="img/mega-jump.gif" alt="Mega jumps along a road in Reine, Norway" width="400" height="421" style="display:block;width:100%;max-width:400px;height:auto;margin:10px auto;border-radius:10px">
+    <p class="help" style="font-size:12px;opacity:.7;text-align:center;margin-top:0">Recorded in a real game: Reine, Norway</p>
     <p class="help">Also new: fairer spots. No more boats, walking trails, old blurry photos or the same country twice in one game.</p>
     <div class="btns" style="margin-top:14px;justify-content:flex-start"><button class="primary" id="newsOk">Got it</button></div>`);
   $('#newsOk').onclick = closeModal;
