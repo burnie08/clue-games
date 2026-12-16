@@ -230,7 +230,7 @@ body.xmas #clueCard .ct{color:#ff8a8f}
     <div class="chip" id="hMode"></div>
     <div class="chip" id="timer" hidden></div>
   </div>
-  <div id="tools"><button id="backBtn" title="Return to start">⟲ Start</button></div>
+  <div id="tools"><button id="jumpFwd" title="Jump 5 steps forward">⏫ 5</button><button id="jumpBack" title="Jump 5 steps back">⏬ 5</button><button id="backBtn" title="Return to start">⟲ Start</button></div>
   <button id="mapToggle" class="primary">🗺 Map</button>
   <div id="mapBox">
     <button id="mapPin" title="Keep the map big">⤢</button>
@@ -872,12 +872,50 @@ async function notIsolated(lat, lng) {
   }
   return (await Promise.all(reqs)).filter(Boolean).length >= RING_MIN;
 }
-async function findLocation(rng, pack) {
+// Placement rules (all free metadata / map checks). Missing data never fails a rule.
+const MIN_YEAR = 2013;         // skip old, blurry photos
+const FOOT_GAP_M = 4;          // car photos sit ~8–15 m apart; walking (trekker) photos ~2–3 m
+const regionCountry = name => REGION_ISO[name] || name;
+// false = out at sea (boats, ferries): not on any country, nor 6 km away in 8 directions (the map outline is only accurate to ~4 km)
+function onLand(lat, lng) {
+  if (!borders) return true;
+  const d = 6 / 111.32, dl = d / Math.max(0.2, Math.cos(lat * Math.PI / 180));
+  const pts = [[0, 0]];
+  for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; pts.push([d * Math.cos(a), dl * Math.sin(a)]); }
+  for (const [a, b] of pts) {
+    const x = (lng + b + 180) * 20, y = (90 - lat - a) * 20;
+    for (const k in borders) if (inCountry(borders[k], x, y)) return true;
+  }
+  return false;
+}
+// false = taken on foot: the next photo along is very close
+async function byCar(data, spot) {
+  const l = data.links && data.links.find(k => k && k.pano);
+  if (!l) return true;
+  try {
+    const { data: nd } = await sv.getPanorama({ pano: l.pano });
+    if (!nd || !nd.location || !nd.location.latLng) return true;
+    return distKm(spot, { lat: nd.location.latLng.lat(), lng: nd.location.latLng.lng() }) * 1000 >= FOOT_GAP_M;
+  } catch (e) { return true; }
+}
+// why a found spot breaks a placement rule, or '' if it is fine
+async function placementFault(data, spot) {
+  if (REGION_ISO[spot.region] && !onLand(spot.lat, spot.lng)) return 'sea';   // regions not on the map (Puerto Rico, Hong Kong) aren't checked
+  const yr = parseInt(data.imageDate, 10);
+  if (yr && yr < MIN_YEAR) return 'old';
+  if (Array.isArray(data.links) && !data.links.length) return 'stuck';
+  if (!(await byCar(data, spot))) return 'foot';
+  return '';
+}
+// used = Set of countries already in this game; skipped while the pack still has other countries
+async function findLocation(rng, pack, used) {
   const P = PACKS[pack];
-  let fallback = null, wrongFallback = null;   // used only if every try fails (isolated road / wrong country)
+  let fallback = null, wrongFallback = null, badFallback = null;   // used only if every try fails (isolated / wrong country / breaks a rule)
   await loadBorders();
+  const fresh = used && used.size ? P.regions.filter(r => !used.has(regionCountry(r[0]))) : P.regions;
+  const regions = fresh.length ? fresh : P.regions;
   for (let i = 0; i < (P.shape ? 60 : 40); i++) {
-    const r = weightedPick(P.regions, rng);
+    const r = weightedPick(regions, rng);
     const location = { lat: r[1] + rng() * (r[2] - r[1]), lng: r[3] + rng() * (r[4] - r[3]) };
     if (P.shape && !inShape(P.shape, location.lat, location.lng)) continue;   // free skip: point is outside the state
     if (!rightCountry(r[0], location.lat, location.lng)) continue;            // free skip: point is in a neighbouring country
@@ -888,12 +926,13 @@ async function findLocation(rng, pack) {
       if (data && data.location && data.location.pano && (!P.shape || inShape(P.shape, data.location.latLng.lat(), data.location.latLng.lng()))) {
         const spot = { pano: data.location.pano, lat: data.location.latLng.lat(), lng: data.location.latLng.lng(), desc: data.location.description || '', region: r[0], heading: Math.round(rng() * 360), guess: null, km: null, pts: null };
         if (!rightCountry(r[0], spot.lat, spot.lng)) { if (!wrongFallback) wrongFallback = spot; continue; }   // nearest road crossed a border
+        if (await placementFault(data, spot)) { if (!badFallback) badFallback = spot; continue; }
         if (await notIsolated(spot.lat, spot.lng)) return spot;
         if (!fallback) fallback = spot;
       }
     } catch (e) { /* no coverage near this point — try another */ }
   }
-  if (fallback || wrongFallback) return fallback || wrongFallback;
+  if (fallback || badFallback || wrongFallback) return fallback || badFallback || wrongFallback;
   throw new Error('Could not find Street View coverage. Try again.');
 }
 
@@ -927,7 +966,7 @@ async function startDaily() {
   showMsg('Finding today\'s 5 locations…');
   const rng = mulberry32(hash('geoclue-' + key));
   const rounds = [];
-  try { for (let i = 0; i < ROUNDS; i++) rounds.push(await findLocation(rng, 'world')); }
+  try { const used = new Set(); for (let i = 0; i < ROUNDS; i++) { const s = await findLocation(rng, 'world', used); used.add(regionCountry(s.region)); rounds.push(s); } }
   catch (e) { showMsg(esc(e.message)); return; }
   game = { mode: 'daily', key, pack: 'world', move: 'move', timer: 0, rounds, idx: 0, phase: 'play' };
   save(); resume();
@@ -941,7 +980,7 @@ async function startUnlimited(fresh) {
   showMsg(`Finding 5 locations in ${esc(PACKS[settings.pack].name)}…`);
   const rng = mulberry32((Math.random() * 2 ** 32) >>> 0);
   const rounds = [];
-  try { for (let i = 0; i < ROUNDS; i++) rounds.push(await findLocation(rng, settings.pack)); }
+  try { const used = new Set(); for (let i = 0; i < ROUNDS; i++) { const s = await findLocation(rng, settings.pack, used); used.add(regionCountry(s.region)); rounds.push(s); } }
   catch (e) { showMsg(esc(e.message)); return; }
   game = { mode: 'unl', key: 'unl', pack: settings.pack, move: settings.move, timer: +settings.timer, rounds, idx: 0, phase: 'play' };
   save(); resume();
@@ -983,6 +1022,7 @@ function showRound() {
   Snd.startMusic();
   $('#block').classList.toggle('on', nmpz);
   $('#backBtn').hidden = nmpz;
+  $('#jumpFwd').hidden = $('#jumpBack').hidden = nm;   // moving mode only
   startTimer();
 }
 function edge(left) { const e = $('#edge'); e.classList.toggle('on', left > 0 && left <= 10); e.classList.toggle('fast', left > 0 && left <= 5); }
@@ -1081,6 +1121,32 @@ async function copy(t) {
 $('#guessBtn').onclick = () => makeGuess(false);
 $('#mapToggle').onclick = () => $('#mapBox').classList.toggle('open');
 $('#mapPin').onclick = e => { e.stopPropagation(); const on = $('#mapBox').classList.toggle('pinned'); settings.mapBig = on; saveSettings(); };
+// Mega jump: walk 5 photos along the road (free metadata lookups), then show only the last one.
+// Each step takes the road link closest to the way you face (back: the opposite way), up to 100° off.
+const JUMP_N = 5;
+let jumping = false;
+async function megaJump(back) {
+  if (!game || game.phase !== 'play' || game.move !== 'move' || !pano || jumping) return;
+  jumping = true;
+  const look = pano.getPov().heading;
+  let cur = pano.getPano(), dir = back ? look + 180 : look, moved = 0;
+  try {
+    for (let i = 0; i < JUMP_N; i++) {
+      const { data } = await sv.getPanorama({ pano: cur });
+      const links = (data && data.links || []).filter(l => l && l.pano);
+      let best = null, bestOff = 101;
+      for (const l of links) { const off = Math.abs(((l.heading - dir) % 360 + 540) % 360 - 180); if (off < bestOff) { best = l; bestOff = off; } }
+      if (!best) break;
+      cur = best.pano; dir = best.heading; moved++;
+    }
+  } catch (e) { /* stop where we got to */ }
+  jumping = false;
+  if (!moved || !game || game.phase !== 'play') { if (!moved) toast('No road to jump along that way'); return; }
+  pano.setPano(cur);
+  pano.setPov({ heading: back ? look : dir, pitch: 0 });   // back: keep facing the same way
+}
+$('#jumpFwd').onclick = () => megaJump(false);
+$('#jumpBack').onclick = () => megaJump(true);
 $('#backBtn').onclick = () => { if (game && game.phase === 'play') { const r = game.rounds[game.idx]; pano.setPano(r.pano); pano.setPov({ heading: r.heading, pitch: 0 }); pano.setZoom(0); } };
 document.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || homeOn() || !$('#modal').hidden) return;
@@ -1566,7 +1632,7 @@ function createRoom() {
     const pack = PACKS[settings.livePack] ? settings.livePack : 'world';
     showMsg(`Finding 5 locations in ${esc(PACKS[pack].name)}…`);
     const rng = mulberry32((Math.random() * 2 ** 32) >>> 0), rounds = [];
-    try { for (let i = 0; i < ROUNDS; i++) rounds.push(await findLocation(rng, pack)); }
+    try { const used = new Set(); for (let i = 0; i < ROUNDS; i++) { const s = await findLocation(rng, pack, used); used.add(regionCountry(s.region)); rounds.push(s); } }
     catch (e) { showMsg(esc(e.message)); return; }
     try {
       live = { code: null };
@@ -1611,6 +1677,20 @@ function enterRoom(code) {
   $('#chat').hidden = false; $('#chatPanel').hidden = true; $('#chatList').innerHTML = ''; $('#chatBadge').hidden = true;
   hideMsg(); pollRoom();
   clearInterval(pollId); pollId = setInterval(pollRoom, 2000);
+  showNews();
+}
+// One-time "what's new" box, shown the first time this device enters a live room after a feature ships.
+// Bump NEWS_ID for the next announcement.
+const NEWS_ID = 'jump5', NEWS_ON = false;   // off until the demo clip is added
+function showNews() {
+  if (!NEWS_ON || LS.get('gc:news', '') === NEWS_ID) return;
+  LS.set('gc:news', NEWS_ID);
+  openModal(`<h2>✨ New: mega jumps</h2>
+    <p class="help">In moving games, two new buttons sit at the top right:</p>
+    <p class="help"><b>⏫ 5</b> jumps five steps forward down the road.<br><b>⏬ 5</b> jumps five steps back.</p>
+    <p class="help">Also new: fairer spots. No more boats, walking trails, old blurry photos or the same country twice in one game.</p>
+    <div class="btns" style="margin-top:14px;justify-content:flex-start"><button class="primary" id="newsOk">Got it</button></div>`);
+  $('#newsOk').onclick = closeModal;
 }
 function leaveRoom() {
   clearInterval(pollId); clearTimeout(live && live.stopId); pollId = null; live = null;
