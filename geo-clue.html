@@ -1687,7 +1687,7 @@ function enterRoom(code) {
 }
 // One-time "what's new" box, shown the first time this device enters a live room after a feature ships.
 // Bump NEWS_ID for the next announcement.
-const NEWS_ID = 'jump5', NEWS_ON = false;   // off until the new demo clip is approved
+const NEWS_ID = 'jump10', NEWS_ON = true;
 function showNews() {
   if (!NEWS_ON || LS.get('gc:news', '') === NEWS_ID) return;
   LS.set('gc:news', NEWS_ID);
