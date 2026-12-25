@@ -12,7 +12,7 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 | File | What it is |
 |---|---|
 | `index.html` | Home page with a card per game |
-| `reel-clue.html` | **Reel Clue**: Spotle-style movie guessing (10 guesses, 8 clue tiles). Data: TMDB API |
+| `reel-clue.html` | **Reel Clue**: Spotle-style movie guessing (10 guesses, 8 clue tiles). Cast tile: top 5 of the guess, plus "Also in both" = actors #6–40 of the guess who are also in the answer's top 40. Green = same size of role (lead / #2–5 / #6–40), gold = different. Movies cached in `rc:m2:` (bump the prefix if the saved fields change). Data: TMDB API |
 | `tune-clue.html` | **Tune Clue**: Heardle-style song guessing (6 tries, growing clips). Data: iTunes Search API (30s previews) |
 | `geo-clue.html` | **Geo Clue**: GeoGuessr-style Street View guessing, with challenge links + live rooms. Data: Google Maps JS API |
 | `world-clue.html` | **World Clue**: geography puzzles. Puzzles picked with tabs on its home (`P` = `flag` or `country`, settings in `PUZ`). **Flag**: hidden flag under 6 tiles, 6 guesses, distance + arrow + closeness %. **Country**: 8 guesses, 6 clue tiles (region, people, size, languages, coast, distance). **Shape**: country outline, 6 guesses, distance rows like Flag, continent hint after 3 and first letter after 5; answers skip countries under 1,000 km². **Border Hop**: start + end country with 3–5 countries between them over land; name the ones in between in any order; guess limit = fewest + 4; each guess green (on a shortest route), orange (one step off) or red; win when guesses link start to end. Stats store 1 = perfect, 2 = +1… **Map views** (`hopView` in `wc:hop:view`: `classic` = no map, `blank` = map without country borders (harder), `map` = with borders (easy); old `wc:hop:map` true → `map`): picked on home or above the map in game; draws start/end/guesses on a world map (`data/world.js`), zoomed to start, end and helpful guesses. No-borders adds class `nob`, which paints unlit land one colour; borders come back when the game ends. `game.usedMap` keeps the easiest view used (`map` beats `blank`) and adds "🗺️ map" or "🌍 map, no borders" to the share text. Each has daily + unlimited. Land borders in `BORDERS` (from mledoze/countries; Sri Lanka–India removed). Data: built-in `COUNTRIES` (code, name, rough center) + `FACTS` (population from World Bank 2023, area/region/languages/capital/landlocked from mledoze/countries), baked in so nothing to fetch; flag images from flagcdn.com, no key |
@@ -120,6 +120,7 @@ GitHub: `burnie08/clue-games` (branch `main`). **Vercel auto-deploys every push 
 cd tests
 npm install           # first time only (installs jsdom)
 node smoke-single.js        # home → play → end → home for all three games
+node smoke-reel-cast.js      # Reel Clue cast tile: top 5, "Also in both", ring colours
 node smoke-multiplayer.js   # 2-player live room + challenge link round trip
 node smoke-live-timer.js    # live room timer settings + timeouts
 node smoke-room-games.js    # room API with game/hard/ans/pick, Geo Clue redirects + hostile challenge links

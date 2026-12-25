@@ -63,6 +63,10 @@ main{max-width:1100px;margin:0 auto;padding:16px}
 .actor.g,.actor.y{color:var(--text)}
 .actor span{margin-top:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .actor:first-child img,.actor:first-child .noimg{width:48px;height:48px}
+.castMore{margin-top:8px;padding-top:6px;border-top:1px solid #3d4352;width:100%;font-size:10px;font-weight:500;color:var(--muted)}
+.castMore .cast{flex-wrap:wrap;gap:4px;margin-top:4px}
+.castMore .actor{width:calc(20% - 4px)}
+.castMore .actor img,.castMore .actor .noimg{width:32px;height:32px;border-width:2px;font-size:10px}
 @keyframes flip{0%{transform:rotateX(90deg);opacity:0}100%{transform:rotateX(0);opacity:1}}
 .endcard{display:flex;gap:16px;background:var(--panel);border-radius:12px;padding:16px;margin:12px 0;border:2px solid var(--gray)}
 .endcard.won{border-color:var(--green)}
@@ -250,8 +254,10 @@ async function getPool(force = false) {
 }
 
 const mem = {};
+// Movies saved before the deeper cast search lack the smaller-part names, so clear them out.
+try { Object.keys(localStorage).filter(k => k.startsWith('rc:m:')).forEach(k => localStorage.removeItem(k)); } catch (e) {}
 async function getMovie(id) {
-  const ck = 'rc:m:' + id + ':' + settings.region;
+  const ck = 'rc:m2:' + id + ':' + settings.region;
   if (mem[ck]) return mem[ck];
   const cached = LS.get(ck, null);
   if (cached) return (mem[ck] = cached);
@@ -272,6 +278,7 @@ async function getMovie(id) {
     studios: (d.production_companies || []).map(c => c.name),
     directors: (d.credits?.crew || []).filter(c => c.job === 'Director').map(c => c.name),
     cast: cast.slice(0, 5).map(c => ({ id: c.id, name: c.name, pic: c.profile_path })),
+    castMore: cast.slice(5, 40).map(c => ({ id: c.id, name: c.name, pic: c.profile_path })),
     castAll: cast.slice(0, 40).map(c => c.id),
     tagline: d.tagline || '', overview: d.overview || ''
   };
@@ -312,16 +319,19 @@ function compare(g, a) {
   T.push({ label: 'Director', cls: g.directors.some(d => a.directors.includes(d)) ? 'g' : 'x', html: esc(g.directors.join(', ') || '—'), small: true });
   // Cast
   let anyG = false, anyY = false;
-  const castHtml = g.cast.map((c, i) => {
-    const gType = i === 0 ? 'L' : 'S';
+  const role = i => i === 0 ? 'L' : i < 5 ? 'S' : 'M'; // lead, supporting, smaller part
+  const actorHtml = (c, i) => {
     const ai = a.castAll.indexOf(c.id);
-    let cls = '';
-    if (ai >= 0) { const aType = ai === 0 ? 'L' : ai < 5 ? 'S' : 'M'; cls = aType === gType ? 'g' : 'y'; }
+    const cls = ai < 0 ? '' : role(ai) === role(i) ? 'g' : 'y';
     if (cls === 'g') anyG = true; if (cls === 'y') anyY = true;
     const pic = c.pic ? `<img src="${IMG}w92${c.pic}" loading="lazy" alt="">` : `<div class="noimg">${esc(initials(c.name))}</div>`;
     return `<div class="actor ${cls}" title="${esc(c.name)}${i === 0 ? ' (lead)' : ''}">${pic}<span>${esc(c.name.split(' ').slice(-1)[0])}</span></div>`;
-  }).join('');
-  T.push({ label: 'Cast', cls: anyG ? 'g' : anyY ? 'y' : 'x', html: `<div class="cast">${castHtml || '—'}</div>`, wide: true, castTile: true });
+  };
+  const castHtml = g.cast.map(actorHtml).join('');
+  // Smaller parts in the guess (#6-40): only shown when they are also in the answer.
+  // On the winning guess everyone would match, so skip it.
+  const moreHtml = g.id === a.id ? '' : g.castMore.map((c, i) => a.castAll.includes(c.id) ? actorHtml(c, i + 5) : '').join('');
+  T.push({ label: 'Cast', cls: anyG ? 'g' : anyY ? 'y' : 'x', html: `<div class="cast">${castHtml || '—'}</div>${moreHtml ? `<div class="castMore">Also in both<div class="cast">${moreHtml}</div></div>` : ''}`, wide: true, castTile: true });
   if (g.id === a.id) T.forEach(t => t.cls = 'g');
   return T;
 }
@@ -542,7 +552,7 @@ function openHelp() {
   <li><b>Rating</b> — certification for your region.</li>
   <li><b>Studio</b> — green if same lead studio, gold if any production company is shared.</li>
   <li><b>Director</b> — green if any director is shared.</li>
-  <li><b>Cast</b> — lead (big) + 4 supporting. Green ring = same actor in the same role type. Gold ring = actor is in the answer but in a different role type.</li>
+  <li><b>Cast</b> — lead (big) + 4 supporting. If anyone with a smaller part in your guess (down to #40) is also in the answer, they appear underneath as "Also in both". Green ring = same size of role in both films (lead, supporting, or smaller part). Gold ring = in both, but a different size of role.</li>
   </ul>
   <p>Hints unlock after guess 5 (tagline) and guess 8 (blurred poster).</p>
   <p><b>Daily</b> resets at midnight. <b>Rewatch</b> replays the last 50 days. <b>Unlimited</b> gives random films anytime.</p></div>`);
